@@ -156,6 +156,15 @@ for n in names: print(n + ": " + out.get(n, "?"))
              else if ($0 ~ /нет ответа/) n[t]++; else if ($0 ~ /Error response/) e[t]++; seen[t]=1 }
            END { for (t in seen) printf "%s: %d / %d / %d / %d\n", t, r[t], c[t], n[t], e[t] }' | sort
 fi
+if compgen -G "recordings/imou_*/" >/dev/null; then
+  echo "== imou: запись из облака (последний файл: размер, сколько секунд назад менялся)"
+  now=$(date +%s)
+  for d in recordings/imou_*/; do
+    f=$(find "$d" -type f -name '*.mp4' -printf '%T@ %s\n' 2>/dev/null | sort -n | tail -n 1)
+    if [ -z "$f" ]; then echo "$(basename "$d"): файлов нет"; continue; fi
+    echo "$(basename "$d"): $(echo "$f" | awk -v now="$now" '{ printf "%d КБ, %d с назад", $2/1024, now-$1 }')"
+  done
+fi
 echo "== запись: сообщения streemcam за ${hours} ч"
 docker compose logs --since "${hours}h" --no-color streemcam 2>&1 | grep -E "recorder|record" | tail -n 30 | redact
 # WireGuard: сколько секунд назад каждый дом выходил на связь (без ключей и адресов — лог публичный)
