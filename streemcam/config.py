@@ -131,9 +131,12 @@ class ImouConfig(BaseModel):
     app_secret: str | None = None
     api_url: str = "https://openapi.easy4ip.com/openapi"
     refresh_minutes: int = 10
-    snapshot_minutes: int = 15
+    snapshot_minutes: int = 60  # каждый снимок тянет поток из облака (трафик Imou платный)
     home: str | None = None  # группа «дом» для всех камер Imou
     accounts: list[ImouAccount] = []  # аккаунты без ключей пропускаются
+    # брать из облака только камеры этих домов (остальные, например подключённые через P2P, не трогаем
+    # и не тратим на них запросы и трафик); пусто — все камеры аккаунтов
+    only_homes: list[str] = []
 
     @field_validator("app_id", "app_secret", mode="before")
     @classmethod

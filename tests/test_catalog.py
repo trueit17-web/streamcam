@@ -88,3 +88,16 @@ def test_homes(base_data):
     c.mark_tuya_offline()
     c.mark_imou_offline()
     assert (c.get("tuya_bf1").home, c.get("imou_ab12cd").home) == ("Мой дом", "Город")
+
+
+def test_imou_only_homes(base_data):
+    """imou.only_homes: из облака берём только камеры этих домов, остальные (например, P2P) не трогаем."""
+    from streemcam.config import parse_config
+    base_data["imou"] = {"enabled": True, "app_id": "a", "app_secret": "s", "only_homes": ["Полт"]}
+    base_data["internal_key"] = "k" * 16
+    base_data["homes"] = {"imou_sh1": "Полт"}
+    c = Catalog(parse_config(base_data))
+    c.set_imou([ImouCamera("AB12CD", "Улица", True), ImouCamera("SH1", "Двор", True),
+                ImouCamera("OW1", "Ворота", True, home="Полт"), ImouCamera("XX1", "Сарай", True, home="Город")])
+    assert [x.id for x in c.imou()] == ["imou_ow1", "imou_sh1"]
+    assert c.imou_loaded is True
