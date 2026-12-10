@@ -10,10 +10,12 @@ from .models import ImouAuthError, ImouError
 log = logging.getLogger(__name__)
 
 FAILURE_ALERT_AFTER = 3
-# У Imou лимиты на число вызовов API. Адрес живого HLS живёт долго, поэтому удачный ответ держим часами,
-# а ошибку — минуты: go2rtc переподключает пустой поток несколько раз в секунду.
-STREAM_CACHE_SECONDS = 6 * 3600
+# Вызовы API Imou платные и с лимитами. Адрес живого HLS (bindDeviceLive) постоянный, поэтому удачный ответ
+# держим сутки. Ошибку — 5 минут, а если она повторяется, пауза удваивается до часа:
+# go2rtc и запись переподключают пустой поток постоянно, и без этого недоступная камера съедала бы баланс.
+STREAM_CACHE_SECONDS = 24 * 3600
 STREAM_ERROR_SECONDS = 300
+STREAM_ERROR_MAX_SECONDS = 3600
 # go2rtc спросил адрес снова вскоре после прошлого раза — значит, по старому адресу видео не пошло.
 # Тогда адрес обновляем, но не чаще раза в STREAM_REFRESH_SECONDS. Если облако снова отдаёт тот же адрес
 # (например, заглушку вместо видео, когда кончился трафик), пауза до следующего обновления удваивается.
@@ -42,6 +44,7 @@ class ImouService:
         self._streams: dict[str, tuple[float, dict[int, str] | ImouError]] = {}
         self._asked: dict[str, float] = {}
         self._refresh_after: dict[str, float] = {}
+        self._error_wait: dict[str, float] = {}
 
     async def refresh(self) -> bool:
         try:
@@ -73,7 +76,7 @@ class ImouService:
             return True
         at, result = cached
         if isinstance(result, ImouError):
-            return now - at >= STREAM_ERROR_SECONDS
+            return now - at >= self._error_wait.get(device_id, STREAM_ERROR_SECONDS)
         if now - at >= STREAM_CACHE_SECONDS:
             return True
         asked = self._asked.get(device_id)
@@ -89,6 +92,10 @@ class ImouService:
             except ImouError as e:
                 result = e
             previous = self._streams.get(device_id)
+            if isinstance(result, ImouError):
+                failed_before = previous is not None and isinstance(previous[1], ImouError)
+                self._error_wait[device_id] = min(2 * self._error_wait.get(device_id, STREAM_ERROR_SECONDS),
+                                                  STREAM_ERROR_MAX_SECONDS) if failed_before else STREAM_ERROR_SECONDS
             if previous is not None and previous[1] == result:
                 self._refresh_after[device_id] = min(
                     2 * self._refresh_after.get(device_id, STREAM_REFRESH_SECONDS), STREAM_CACHE_SECONDS)

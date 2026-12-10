@@ -166,3 +166,26 @@ async def test_same_address_on_refresh_doubles_the_pause(cfg):
     assert client.stream_calls == 2      # следующая попытка — только через 10 минут
     await reconnect_loop(10)
     assert client.stream_calls == 3
+
+
+
+async def test_repeated_stream_errors_back_off_to_an_hour(cfg):
+    """Недоступная камера не съедает баланс API: пауза после повторной ошибки удваивается до часа."""
+    t = [0.0]
+    client = FakeClient()
+    client.fail = ImouError("DV1007 offline")
+    svc = ImouService(cfg, Catalog(cfg), client, clock=lambda: t[0])
+    call_times = []
+    while t[0] < 4 * 3600:
+        before = getattr(client, "stream_calls", 0)
+        with pytest.raises(ImouError):
+            await svc.stream_url("AB12CD")
+        if client.stream_calls > before:
+            call_times.append(t[0])
+        t[0] += 60
+    gaps = [b - a for a, b in zip(call_times, call_times[1:])]
+    assert gaps[:4] == [300, 600, 1200, 2400]
+    assert set(gaps[4:]) == {3600}
+    client.fail = None                  # камера вернулась: адрес получаем, пауза ошибок сбрасывается
+    t[0] += 3600
+    assert await svc.stream_url("AB12CD") == "https://h/AB12CD.m3u8"

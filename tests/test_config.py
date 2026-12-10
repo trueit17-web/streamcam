@@ -144,7 +144,7 @@ def test_rtsp_url_trailing_slash(make_cfg):
 def test_imou_defaults(cfg):
     assert cfg.imou.enabled is False
     assert cfg.imou.api_url == "https://openapi.easy4ip.com/openapi"
-    assert (cfg.imou.refresh_minutes, cfg.imou.snapshot_minutes) == (10, 15)
+    assert (cfg.imou.refresh_minutes, cfg.imou.snapshot_minutes) == (10, 60)
 
 
 def test_imou_empty_strings_are_none(make_cfg):

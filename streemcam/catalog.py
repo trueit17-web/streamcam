@@ -46,6 +46,7 @@ class Catalog:
         self.tuya_loaded = not cfg.tuya.enabled
         self.imou_loaded = not cfg.imou.enabled
         self._imou_home = cfg.imou.home
+        self._imou_only_homes = set(cfg.imou.only_homes)
 
     def _home(self, cam_id: str, name: str, default: str | None) -> str | None:
         """config.homes: ключ — id камеры или её название; id важнее."""
@@ -86,9 +87,11 @@ class Catalog:
             if not IMOU_DEVICE_ID.match(cam.device_id):
                 log.warning("skipping Imou device with unsafe id %r", cam.device_id)
                 continue
+            home = self._home(imou_cam_id(cam.device_id), cam.name, cam.home or self._imou_home)
+            if self._imou_only_homes and home not in self._imou_only_homes:
+                continue  # камера другого дома (imou.only_homes): ни потока, ни записи, ни запросов к API
             infos.append(CameraInfo(imou_cam_id(cam.device_id), cam.name, "imou",
-                                    device_id=cam.device_id, online=cam.online,
-                                    home=self._home(imou_cam_id(cam.device_id), cam.name, cam.home or self._imou_home)))
+                                    device_id=cam.device_id, online=cam.online, home=home))
         self._imou = sorted(infos, key=lambda c: c.name)
         self.imou_loaded = True
 
