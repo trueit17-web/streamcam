@@ -16,7 +16,9 @@ TUYA_AUDIO_FILTER = "highpass=f=120,lowpass=f=3400,aresample=48000"
 # По умолчанию ffmpeg перед стартом анализирует 5 с потока, и с -re это 5 с реального ожидания до первого
 # кадра на сайте. Для copy хватает полсекунды: параметры H.265 есть в первом же ключевом кадре сегмента.
 IMOU_HLS_INPUT = "imou_hls"
-FFMPEG_TEMPLATES = {IMOU_HLS_INPUT: "-re -fflags nobuffer -flags low_delay "
+# -readrate_initial_burst: первые секунды (уже лежащие в облаке сегменты) отдаём сразу, без ожидания -re,
+# поэтому на сайте видео появляется почти мгновенно, как в плеере облака; дальше — в реальном темпе.
+FFMPEG_TEMPLATES = {IMOU_HLS_INPUT: "-re -readrate_initial_burst 6 -fflags nobuffer -flags low_delay "
                                     "-analyzeduration 500000 -probesize 1000000 -i {input}"}
 
 
