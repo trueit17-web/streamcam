@@ -13,8 +13,11 @@ LIVE_SUFFIX = "~live"
 TUYA_AUDIO_FILTER = "highpass=f=120,lowpass=f=3400,aresample=48000"
 # Imou отдаёт живой HLS сегментами по ~4 с. Без -re ffmpeg выкачивает сегмент разом и замолкает
 # до следующего — плеер в браузере получает видео рывками и подвисает. -re отдаёт кадры в реальном темпе.
+# По умолчанию ffmpeg перед стартом анализирует 5 с потока, и с -re это 5 с реального ожидания до первого
+# кадра на сайте. Для copy хватает полсекунды: параметры H.265 есть в первом же ключевом кадре сегмента.
 IMOU_HLS_INPUT = "imou_hls"
-FFMPEG_TEMPLATES = {IMOU_HLS_INPUT: "-re -fflags nobuffer -flags low_delay -i {input}"}
+FFMPEG_TEMPLATES = {IMOU_HLS_INPUT: "-re -fflags nobuffer -flags low_delay "
+                                    "-analyzeduration 500000 -probesize 1000000 -i {input}"}
 
 
 def compat_name(cam_id: str) -> str:

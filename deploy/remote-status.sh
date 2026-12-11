@@ -114,7 +114,7 @@ names = sorted(n for n, st in streams.items()
 out = {}
 def probe(name):
     t0 = time.monotonic()
-    p = subprocess.Popen(["ffprobe", "-v", "error", "-rtsp_transport", "tcp", "-select_streams", "v:0",
+    p = subprocess.Popen(["ffprobe", "-v", "error", "-rtsp_transport", "tcp", "-analyzeduration", "500000", "-probesize", "1000000", "-select_streams", "v:0",
                           "-show_entries", "stream=codec_name,width,height,avg_frame_rate:packet=pts_time,flags,size",
                           "-of", "compact=p=0:nk=0", "rtsp://go2rtc:8554/" + name],
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
