@@ -183,10 +183,10 @@ print(r.text.split("ffmpeg:", 1)[-1].split("#", 1)[0] if r.status_code == 200 el
 ' </dev/null 2>/dev/null)
     case "$url" in
       https://*)
-        docker compose exec -T go2rtc curl -sv -H "Origin: https://streamcam.top" "$url" </dev/null 2>&1 \
-          | grep -aiE "SSL connection|^< HTTP|access-control|^#EXT-X-(VERSION|TARGET|MEDIA-SEQ|STREAM-INF|INDEPENDENT)|^#EXTINF" \
-          | head -n 12 | redact
-        docker compose exec -T go2rtc curl -s -o /dev/null -w "OPTIONS %{http_code}\n" -X OPTIONS -H "Origin: https://streamcam.top" \
+        docker compose exec -T go2rtc curl -svL -H "Origin: https://streamcam.top" "$url" </dev/null 2>&1 \
+          | grep -aiE "SSL connection|Connected to|^< HTTP|access-control|^#EXT-X-(VERSION|TARGET|MEDIA-SEQ|STREAM-INF|INDEPENDENT)|^#EXTINF" \
+          | head -n 24 | redact
+        docker compose exec -T go2rtc curl -s -o /dev/null -w "OPTIONS %{http_code}\n" -L -X OPTIONS -H "Origin: https://streamcam.top" \
           -H "Access-Control-Request-Method: GET" -D - "$url" </dev/null 2>&1 | grep -aiE "OPTIONS|access-control" | redact ;;
       *) echo "нет адреса HLS" ;;
     esac
