@@ -144,7 +144,7 @@ for t in ts: t.start()
 for t in ts: t.join()
 for n in names: print(n + ": " + out.get(n, "?"))
 ' </dev/null 2>&1 | redact
-  if [ "$live_imou" = 1 ]; then
+  if [ "$live_imou" = 2 ]; then  # временно выключено на ветке замера
     # объём основного (HD) и дополнительного (SD, им идёт запись) потоков за 60 с на трёх облачных камерах
     echo "== imou: HD и SD за 60 с (КБ, кбит/с)"
     docker compose exec -T streemcam python -c '
@@ -170,33 +170,46 @@ for n in cams:
 ' </dev/null 2>&1 | tail -n 5
   fi
   if [ "$live_imou" = 1 ]; then
-    # из чего складывается старт облачного видео: ответ внутреннего API и первый пакет прямо из HLS облака (HD и SD)
-    echo "== imou: время старта по шагам (API, первый пакет HD, первый пакет SD), с"
+    # из чего складывается старт облачного видео: go2rtc с нуля (до заголовка и до первого кадра в mp4) против ffmpeg напрямую
+    echo "== imou: старт видео, с (go2rtc: заголовок/кадр; ffmpeg напрямую: -re+aac / -re без звука / без -re)"
     docker compose exec -T streemcam python -c '
 import re, subprocess, time, httpx
 from streemcam.config import load_config
 cfg = load_config("/app/config.yaml")
 streams = httpx.get(cfg.go2rtc_url + "/api/streams", timeout=10).json()
-def first_packet(url):
-    t0 = time.monotonic()
-    p = subprocess.Popen(["ffprobe", "-v", "error", "-analyzeduration", "500000", "-probesize", "1000000",
-                          "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", url],
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+def go2rtc(name):
+    t0 = time.monotonic(); head = frame = None; buf = b""
     try:
-        line = p.stdout.readline()
-        return "%.1f" % (time.monotonic() - t0) if line else "нет"
+        with httpx.stream("GET", cfg.go2rtc_url + "/api/stream.mp4", params={"src": name}, timeout=20) as r:
+            for chunk in r.iter_bytes():
+                if head is None: head = time.monotonic() - t0
+                buf += chunk
+                if b"moof" in buf: frame = time.monotonic() - t0; break
+                if time.monotonic() - t0 > 20: break
+    except Exception:
+        pass
+    f = lambda v: "%.1f" % v if v is not None else "нет"
+    return "%s/%s" % (f(head), f(frame))
+def ff(url, extra):
+    t0 = time.monotonic()
+    p = subprocess.Popen(["ffmpeg", "-v", "error"] + extra[0] + ["-fflags", "nobuffer", "-analyzeduration", "500000",
+                          "-probesize", "1000000", "-i", url, "-c:v", "copy"] + extra[1] + ["-f", "mpegts", "-"],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        return "%.1f" % (time.monotonic() - t0) if p.stdout.read(188 * 20) else "нет"
     finally:
         p.kill()
-for name in sorted(n for n in streams if re.fullmatch(r"imou_[a-z0-9]+", n))[:4]:
-    dev = name[5:].upper()
-    res = []
-    for sd in (0, 1):
-        t0 = time.monotonic()
-        r = httpx.get("%s/imou/%s" % (cfg.internal_url, dev), params={"key": cfg.internal_key, "sd": sd}, timeout=40)
-        api = time.monotonic() - t0
-        url = r.text.split("ffmpeg:", 1)[-1].split("#", 1)[0] if r.status_code == 200 else ""
-        res.append("API %.1f / пакет %s" % (api, first_packet(url) if url.startswith("https://") else "-"))
-    print("%s: HD %s; SD %s" % (name, res[0], res[1]))
+for name in sorted(n for n in streams if re.fullmatch(r"imou_[a-z0-9]+", n))[:3]:
+    g = go2rtc(name)
+    time.sleep(2)
+    r = httpx.get("%s/imou/%s" % (cfg.internal_url, name[5:].upper()), params={"key": cfg.internal_key}, timeout=40)
+    url = r.text.split("ffmpeg:", 1)[-1].split("#", 1)[0] if r.status_code == 200 else ""
+    if not url.startswith("https://"):
+        print("%s: go2rtc %s; ffmpeg -" % (name, g)); continue
+    a = ff(url, (["-re"], ["-c:a", "aac"]))
+    b = ff(url, (["-re"], ["-an"]))
+    c = ff(url, ([], ["-c:a", "aac"]))
+    print("%s: go2rtc %s; ffmpeg %s / %s / %s" % (name, g, a, b, c))
 ' </dev/null 2>&1 | tail -n 6 | redact
   fi
   echo "== p2p: запись (последний файл: размер, сколько секунд назад менялся)"
