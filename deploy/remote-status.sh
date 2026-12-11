@@ -170,26 +170,38 @@ for n in cams:
 ' </dev/null 2>&1 | tail -n 5
   fi
   if [ "$live_imou" = 1 ]; then
-    # можно ли браузеру играть HLS облака напрямую: TLS, CORS для нашего сайта, теги плейлиста (адреса не печатаем)
-    echo "== imou: HLS облака для браузера (TLS, CORS, теги плейлиста)"
-    url=$(docker compose exec -T streemcam python -c '
-import re, httpx
+    # старт облачного видео в одно время: go2rtc с нуля (до первого кадра mp4) и тот же ffmpeg go2rtc напрямую, через раз первым
+    echo "== imou: старт, с (go2rtc до кадра / ffmpeg go2rtc напрямую до первых байт)"
+    i=0
+    for name in $(curl -s http://127.0.0.1:1984/api/streams </dev/null | grep -o '"imou_[a-z0-9]*"' | tr -d '"' | sort -u | head -n 4); do
+      url=$(docker compose exec -T streemcam python -c '
+import sys, httpx
 from streemcam.config import load_config
 cfg = load_config("/app/config.yaml")
-streams = httpx.get(cfg.go2rtc_url + "/api/streams", timeout=10).json()
-name = sorted(n for n in streams if re.fullmatch(r"imou_[a-z0-9]+", n))[0]
-r = httpx.get("%s/imou/%s" % (cfg.internal_url, name[5:].upper()), params={"key": cfg.internal_key}, timeout=40)
+r = httpx.get("%s/imou/%s" % (cfg.internal_url, sys.argv[1][5:].upper()), params={"key": cfg.internal_key}, timeout=40)
 print(r.text.split("ffmpeg:", 1)[-1].split("#", 1)[0] if r.status_code == 200 else "")
-' </dev/null 2>/dev/null)
-    case "$url" in
-      https://*)
-        docker compose exec -T go2rtc curl -svL -H "Origin: https://streamcam.top" "$url" </dev/null 2>&1 \
-          | grep -aiE "SSL connection|Connected to|^< HTTP|access-control|^#EXT-X-(VERSION|TARGET|MEDIA-SEQ|STREAM-INF|INDEPENDENT)|^#EXTINF" \
-          | head -n 24 | redact
-        docker compose exec -T go2rtc curl -s -o /dev/null -w "OPTIONS %{http_code}\n" -L -X OPTIONS -H "Origin: https://streamcam.top" \
-          -H "Access-Control-Request-Method: GET" -D - "$url" </dev/null 2>&1 | grep -aiE "OPTIONS|access-control" | redact ;;
-      *) echo "нет адреса HLS" ;;
-    esac
+' "$name" </dev/null 2>/dev/null)
+      g2() { docker compose exec -T streemcam python -c '
+import sys, time, httpx
+from streemcam.config import load_config
+cfg = load_config("/app/config.yaml")
+t0 = time.monotonic(); buf = b""; res = "нет"
+try:
+    with httpx.stream("GET", cfg.go2rtc_url + "/api/stream.mp4", params={"src": sys.argv[1]}, timeout=20) as r:
+        for chunk in r.iter_bytes():
+            buf += chunk
+            if b"moof" in buf: res = "%.1f" % (time.monotonic() - t0); break
+            if time.monotonic() - t0 > 20: break
+except Exception:
+    pass
+print(res)
+' "$name" </dev/null 2>/dev/null; }
+      ff() { docker compose exec -T go2rtc sh -c 'a=$(date +%s%N); timeout 20 ffmpeg -v error -re -readrate_initial_burst 6 -fflags nobuffer -flags low_delay -analyzeduration 500000 -probesize 1000000 -i "$1" -c:v copy -c:a aac -f mpegts - 2>/dev/null | head -c 3760 >/dev/null; b=$(date +%s%N); echo $(( (b - a) / 100000000 )) | sed "s/.$/.&/"' sh "$url" </dev/null 2>/dev/null; }
+      case "$url" in https://*) ;; *) echo "$name: нет адреса"; continue ;; esac
+      if [ $((i % 2)) = 0 ]; then f=$(ff); sleep 3; g=$(g2); else g=$(g2); sleep 3; f=$(ff); fi
+      echo "$name: go2rtc $g / ffmpeg $f"
+      i=$((i + 1)); sleep 3
+    done
   fi
   echo "== p2p: запись (последний файл: размер, сколько секунд назад менялся)"
   now=$(date +%s)
