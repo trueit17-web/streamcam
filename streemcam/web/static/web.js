@@ -1,5 +1,6 @@
 // Сайт для браузера: дома → камеры → живое видео и записи. Вход: кнопка Telegram или ссылка от бота (/web).
 import "/static/player.js";
+import { cloudPlayable } from "/static/cloud.js";
 
 const $ = (sel) => document.querySelector(sel);
 const TOKEN_KEY = "scw_token";
@@ -199,11 +200,23 @@ function route() {
 // ---------- плееры ----------
 
 function stopPlayers(root) {
-  for (const el of root.querySelectorAll("video-stream")) el.ondisconnect?.();
+  for (const el of root.querySelectorAll("cloud-stream, video-stream")) el.ondisconnect?.();
   for (const el of root.querySelectorAll("video")) { el.pause(); el.removeAttribute("src"); el.load?.(); }
 }
 
 function livePlayer(cam) {
+  if (cam.kind === "imou" && cloudPlayable()) {
+    // облачная камера: браузер берёт видео прямо из облака (быстрый старт), при неудаче — поток сервера
+    const c = document.createElement("cloud-stream");
+    c.setAttribute("poster", snapshotUrl(cam.id));
+    c.liveUrl = `/api/live/${encodeURIComponent(cam.id)}?${q({ s: token })}`;
+    c.fallback = () => serverPlayer(cam);
+    return c;
+  }
+  return serverPlayer(cam);
+}
+
+function serverPlayer(cam) {
   const v = document.createElement("video-stream");
   v.setAttribute("poster", snapshotUrl(cam.id)); // пока ждём видео — последний снимок
   v.mode = info.player_mode;

@@ -135,8 +135,9 @@ def _denied(ident: Identity) -> JSONResponse:
 
 def create_app(cfg: Config, catalog: Catalog, access: Access, monitor, registry: StreamRegistry,
                http: httpx.AsyncClient, upstream_connect=None, archive: Archive | None = None,
-               refresh_status=None, tg_username=None) -> FastAPI:
-    """tg_username — async-функция, возвращающая имя бота (для кнопки «Войти через Telegram» на сайте)."""
+               refresh_status=None, tg_username=None, imou_live=None) -> FastAPI:
+    """tg_username — async-функция, возвращающая имя бота (для кнопки «Войти через Telegram» на сайте).
+    imou_live — async-функция device_id → адрес живого HLS в облаке Imou (браузер играет его напрямую)."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     index_html = _index_html()
     web_html = _index_html("web.html")
@@ -250,6 +251,25 @@ def create_app(cfg: Config, catalog: Catalog, access: Access, monitor, registry:
         if data is None:
             raise HTTPException(404, "no snapshot")
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/live/{cam_id}")
+    async def live_direct(cam_id: str, user: Identity = Depends(current_user)):
+        """Облачная камера Imou: адрес HLS облака, чтобы браузер играл его сам, как ссылка облака, — так видео
+        стартует быстрее, чем через пересборку потока на сервере. Адрес тот же, что берёт сервер (кэш, без лишних
+        запросов к API). Нет адреса — 404, и сайт играет поток сервера."""
+        cam = catalog.get(cam_id)
+        if cam is None or cam.kind != "imou" or imou_live is None or not cam.device_id:
+            raise HTTPException(404, "no direct stream")
+        if monitor.is_online(cam_id) is False:
+            raise HTTPException(410, "camera offline")
+        try:
+            url = await imou_live(cam.device_id)
+        except Exception as e:  # noqa: BLE001 — облако недоступно: сайт перейдёт на поток сервера
+            log.info("direct live for %s failed: %r", cam_id, e)
+            raise HTTPException(404, "no direct stream") from None
+        if not isinstance(url, str) or not url.startswith("https://"):
+            raise HTTPException(404, "no direct stream")
+        return JSONResponse({"hls": url}, headers={"Cache-Control": "no-store"})
 
     def _archive() -> Archive:
         if archive is None:

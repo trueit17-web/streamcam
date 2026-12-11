@@ -135,3 +135,40 @@ def test_cameras_refresh_without_cloud(web):
     client = TestClient(web.app)
     h = bearer(web.access.issue_session(USER))
     assert client.post("/api/cameras/refresh", headers=h).status_code == 200
+
+
+def test_live_direct_gives_imou_cloud_hls(web):
+    from streemcam.imou.models import ImouCamera
+    web.catalog.set_imou([ImouCamera("AB12CD", "Улица", True)])
+    calls = []
+
+    async def imou_live(device_id):
+        calls.append(device_id)
+        return "https://cloud.example/live.m3u8"
+
+    client = TestClient(web.make_app(imou_live=imou_live))
+    token = web.access.issue_session(USER)
+    r = client.get("/api/live/imou_ab12cd", headers=bearer(token))
+    assert r.status_code == 200
+    assert r.json() == {"hls": "https://cloud.example/live.m3u8"}
+    assert calls == ["AB12CD"]
+    assert client.get("/api/live/yard", headers=bearer(token)).status_code == 404  # не облачная
+    assert client.get("/api/live/imou_ab12cd").status_code == 401
+
+
+def test_live_direct_falls_back_when_cloud_fails(web):
+    from streemcam.imou.models import ImouCamera
+    web.catalog.set_imou([ImouCamera("AB12CD", "Улица", True)])
+
+    async def broken(device_id):
+        raise RuntimeError("cloud down")
+
+    async def rtsp(device_id):
+        return "rtsp://cloud.example/live"
+
+    token = web.access.issue_session(USER)
+    assert TestClient(web.make_app(imou_live=broken)).get(
+        "/api/live/imou_ab12cd", headers=bearer(token)).status_code == 404
+    assert TestClient(web.make_app(imou_live=rtsp)).get(
+        "/api/live/imou_ab12cd", headers=bearer(token)).status_code == 404
+    assert TestClient(web.make_app()).get("/api/live/imou_ab12cd", headers=bearer(token)).status_code == 404
