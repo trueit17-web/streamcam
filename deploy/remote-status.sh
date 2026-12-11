@@ -170,47 +170,36 @@ for n in cams:
 ' </dev/null 2>&1 | tail -n 5
   fi
   if [ "$live_imou" = 1 ]; then
-    # из чего складывается старт облачного видео: go2rtc с нуля (до заголовка и до первого кадра в mp4) против ffmpeg напрямую
-    echo "== imou: старт видео, с (go2rtc: заголовок/кадр; ffmpeg напрямую: -re+aac / -re без звука / без -re)"
+    # можно ли браузеру играть HLS облака напрямую: CORS для нашего сайта и кодек (только заголовки и плейлист)
+    echo "== imou: HLS облака для браузера (CORS плейлиста / CORS сегмента / кодек / сегментов)"
     docker compose exec -T streemcam python -c '
-import re, subprocess, time, httpx
+import re, httpx
+from urllib.parse import urljoin
 from streemcam.config import load_config
 cfg = load_config("/app/config.yaml")
 streams = httpx.get(cfg.go2rtc_url + "/api/streams", timeout=10).json()
-def go2rtc(name):
-    t0 = time.monotonic(); head = frame = None; buf = b""
-    try:
-        with httpx.stream("GET", cfg.go2rtc_url + "/api/stream.mp4", params={"src": name}, timeout=20) as r:
-            for chunk in r.iter_bytes():
-                if head is None: head = time.monotonic() - t0
-                buf += chunk
-                if b"moof" in buf: frame = time.monotonic() - t0; break
-                if time.monotonic() - t0 > 20: break
-    except Exception:
-        pass
-    f = lambda v: "%.1f" % v if v is not None else "нет"
-    return "%s/%s" % (f(head), f(frame))
-def ff(url, extra):
-    t0 = time.monotonic()
-    p = subprocess.Popen(["ffmpeg", "-v", "error"] + extra[0] + ["-fflags", "nobuffer", "-analyzeduration", "500000",
-                          "-probesize", "1000000", "-i", url, "-c:v", "copy"] + extra[1] + ["-f", "mpegts", "-"],
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    try:
-        return "%.1f" % (time.monotonic() - t0) if p.stdout.read(188 * 20) else "нет"
-    finally:
-        p.kill()
-for name in sorted(n for n in streams if re.fullmatch(r"imou_[a-z0-9]+", n))[:3]:
-    g = go2rtc(name)
-    time.sleep(2)
+h = {"Origin": "https://streamcam.top"}
+for name in sorted(n for n in streams if re.fullmatch(r"imou_[a-z0-9]+", n))[:2]:
     r = httpx.get("%s/imou/%s" % (cfg.internal_url, name[5:].upper()), params={"key": cfg.internal_key}, timeout=40)
     url = r.text.split("ffmpeg:", 1)[-1].split("#", 1)[0] if r.status_code == 200 else ""
     if not url.startswith("https://"):
-        print("%s: go2rtc %s; ffmpeg -" % (name, g)); continue
-    a = ff(url, (["-re"], ["-c:a", "aac"]))
-    b = ff(url, (["-re"], ["-an"]))
-    c = ff(url, ([], ["-c:a", "aac"]))
-    print("%s: go2rtc %s; ffmpeg %s / %s / %s" % (name, g, a, b, c))
-' </dev/null 2>&1 | tail -n 6 | redact
+        print(name + ": -"); continue
+    pl = httpx.get(url, headers=h, timeout=15, follow_redirects=True)
+    text = pl.text
+    codecs = re.findall(r"CODECS=\"([^\"]+)", text)
+    lines = [l for l in text.splitlines() if l and not l.startswith("#")]
+    seg_cors = "-"
+    if lines:
+        u = urljoin(str(pl.url), lines[-1])
+        if lines[-1].endswith(".m3u8"):
+            sub = httpx.get(u, headers=h, timeout=15).text
+            lines = [l for l in sub.splitlines() if l and not l.startswith("#")]
+            u = urljoin(u, lines[-1]) if lines else u
+        sr = httpx.request("OPTIONS", u, headers={**h, "Access-Control-Request-Method": "GET"}, timeout=15)
+        seg_cors = "%s %s" % (sr.status_code, sr.headers.get("access-control-allow-origin", "нет"))
+    print("%s: %s / %s / %s / %d" % (name, pl.headers.get("access-control-allow-origin", "нет"), seg_cors,
+                                     ",".join(codecs) or "не указан", len(lines)))
+' </dev/null 2>&1 | tail -n 4 | redact
   fi
   echo "== p2p: запись (последний файл: размер, сколько секунд назад менялся)"
   now=$(date +%s)
