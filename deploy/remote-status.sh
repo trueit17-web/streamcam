@@ -8,6 +8,7 @@ cd "${1:?usage: remote-status.sh <path to streamcam checkout> [log hours]}" || e
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
 
 hours="${2:-1}"
+live_imou="${3:-}"  # 1 — замерить и живой поток облачных камер Imou (трафик Imou платный, поэтому только по запросу)
 
 # логи Actions публичны: от ссылок оставляем только схему и хост
 redact() { sed -E 's#((https?|rtsps?)://[^/ "]+)[^ "]*#\1/***#g; s/(key|token|liveToken)=[^&" ]*/\1=***/g; s/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/IP/g'; }
@@ -104,11 +105,12 @@ for name, st in streams.items():
     echo "$src: $(curl -sS -m 25 -o /dev/null -w "%{http_code} %{size_download}" "http://127.0.0.1:1984/api/frame.jpeg?src=$src" </dev/null 2>&1)"
   done
   echo "== p2p: поток для просмотра за 10 с (первый ключевой кадр, интервал ключевых, макс. пауза, кбит/с)"
-  docker compose exec -T streemcam python -c '
-import json, subprocess, threading, time, urllib.request
+  docker compose exec -T -e LIVE_IMOU="$live_imou" streemcam python -c '
+import json, os, re, subprocess, threading, time, urllib.request
 streams = json.load(urllib.request.urlopen("http://go2rtc:1984/api/streams", timeout=10))
 names = sorted(n for n, st in streams.items()
-               if any("@dhp2p:" in (p.get("url") or "") for p in (st.get("producers") or [])))
+               if any("@dhp2p:" in (p.get("url") or "") for p in (st.get("producers") or []))
+               or (os.environ.get("LIVE_IMOU") == "1" and re.fullmatch(r"imou_[a-z0-9]+", n)))
 out = {}
 def probe(name):
     t0 = time.monotonic()
