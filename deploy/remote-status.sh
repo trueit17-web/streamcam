@@ -173,7 +173,7 @@ for n in cams:
     # старт облачного видео в одно время: go2rtc с нуля (до первого кадра mp4) и тот же ffmpeg go2rtc напрямую, через раз первым
     echo "== imou: старт, с (go2rtc до кадра / ffmpeg go2rtc напрямую до первых байт)"
     i=0
-    for name in $(curl -s http://127.0.0.1:1984/api/streams </dev/null | grep -o '"imou_[a-z0-9]*"' | tr -d '"' | sort -u | head -n 4); do
+    for name in $(curl -s http://127.0.0.1:1984/api/streams </dev/null | grep -o '"imou_[a-z0-9]*"' | tr -d '"' | sort -u | head -n 2); do
       url=$(docker compose exec -T streemcam python -c '
 import sys, httpx
 from streemcam.config import load_config
@@ -196,7 +196,7 @@ except Exception:
     pass
 print(res)
 ' "$name" </dev/null 2>/dev/null; }
-      ff() { docker compose exec -T go2rtc sh -c 'a=$(date +%s%N); timeout 20 ffmpeg -v error -re -readrate_initial_burst 6 -fflags nobuffer -flags low_delay -analyzeduration 500000 -probesize 1000000 -i "$1" -c:v copy -c:a aac -f mpegts - 2>/dev/null | head -c 3760 >/dev/null; b=$(date +%s%N); echo $(( (b - a) / 100000000 )) | sed "s/.$/.&/"' sh "$url" </dev/null 2>/dev/null; }
+      ff() { docker compose exec -T go2rtc sh -c 'a=$(date +%s%N); timeout 20 ffmpeg -v error -re -readrate_initial_burst 6 -fflags nobuffer -flags low_delay -analyzeduration 500000 -probesize 1000000 -i "$1" -c:v copy -c:a aac -f mpegts - 2>/tmp/fferr | head -c 3760 | wc -c >/tmp/ffn; b=$(date +%s%N); echo "$(( (b - a) / 100000000 ))ds $(cat /tmp/ffn)B $(head -c 300 /tmp/fferr | tr "\n" " ")"' sh "$url" </dev/null 2>&1 | redact; }
       case "$url" in https://*) ;; *) echo "$name: нет адреса"; continue ;; esac
       if [ $((i % 2)) = 0 ]; then f=$(ff); sleep 3; g=$(g2); else g=$(g2); sleep 3; f=$(ff); fi
       echo "$name: go2rtc $g / ffmpeg $f"
