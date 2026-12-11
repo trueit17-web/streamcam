@@ -144,6 +144,31 @@ for t in ts: t.start()
 for t in ts: t.join()
 for n in names: print(n + ": " + out.get(n, "?"))
 ' </dev/null 2>&1 | redact
+  if [ "$live_imou" = 1 ]; then
+    # объём основного (HD) и дополнительного (SD, им идёт запись) потоков за 60 с на трёх облачных камерах
+    echo "== imou: HD и SD за 60 с (КБ, кбит/с)"
+    docker compose exec -T streemcam python -c '
+import json, re, subprocess, threading, urllib.request
+streams = json.load(urllib.request.urlopen("http://go2rtc:1984/api/streams", timeout=10))
+cams = sorted(n for n in streams if re.fullmatch(r"imou_[a-z0-9]+", n) and n + "~rec" in streams)[:3]
+out = {}
+def size(name):
+    p = subprocess.run(["ffmpeg", "-v", "error", "-rtsp_transport", "tcp", "-i", "rtsp://go2rtc:8554/" + name,
+                        "-t", "60", "-map", "0", "-c", "copy", "-f", "mpegts", "-y", "/tmp/sz_" + name + ".ts"],
+                       capture_output=True, timeout=120)
+    try:
+        import os
+        out[name] = os.path.getsize("/tmp/sz_" + name + ".ts"); os.remove("/tmp/sz_" + name + ".ts")
+    except OSError:
+        out[name] = 0
+ts = [threading.Thread(target=size, args=(n + sfx,)) for n in cams for sfx in ("", "~rec")]
+for t in ts: t.start()
+for t in ts: t.join()
+for n in cams:
+    hd, sd = out.get(n, 0), out.get(n + "~rec", 0)
+    print("%s: HD %d КБ (%d кбит/с), SD %d КБ (%d кбит/с)" % (n, hd // 1024, hd * 8 // 60000, sd // 1024, sd * 8 // 60000))
+' </dev/null 2>&1 | tail -n 5
+  fi
   echo "== p2p: запись (последний файл: размер, сколько секунд назад менялся)"
   now=$(date +%s)
   for d in recordings/p2p_*/; do
