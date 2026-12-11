@@ -10,6 +10,9 @@ on:
       hours:
         description: "За сколько часов показать ошибки в логах"
         default: "1"
+      live_imou:
+        description: "1 — также замерить живой поток облачных камер Imou (тратит трафик Imou)"
+        default: ""
 
 concurrency:
   group: prod-status
@@ -25,6 +28,7 @@ jobs:
       USER_NAME: ${{ secrets.PROD_SSH_USER }}
       DEPLOY_PATH: ${{ secrets.PROD_PATH }}
       HOURS: ${{ inputs.hours || '1' }}
+      LIVE_IMOU: ${{ inputs.live_imou || '' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -53,5 +57,6 @@ jobs:
         if: steps.ssh.outputs.skip != 'true'
         run: |
           case "$HOURS" in ''|*[!0-9]*) echo "hours должно быть числом" >&2; exit 1;; esac
+          case "$LIVE_IMOU" in ''|1) ;; *) echo "live_imou: пусто или 1" >&2; exit 1;; esac
           ssh -i ~/.ssh/id_prod -p "$PORT" -o StrictHostKeyChecking=yes "$USER_NAME@$HOST" \
-            "bash -s -- '$DEPLOY_PATH' '$HOURS'" < deploy/remote-status.sh
+            "bash -s -- '$DEPLOY_PATH' '$HOURS' '$LIVE_IMOU'" < deploy/remote-status.sh
