@@ -169,6 +169,36 @@ for n in cams:
     print("%s: HD %d КБ (%d кбит/с), SD %d КБ (%d кбит/с)" % (n, hd // 1024, hd * 8 // 60000, sd // 1024, sd * 8 // 60000))
 ' </dev/null 2>&1 | tail -n 5
   fi
+  if [ "$live_imou" = 1 ]; then
+    # из чего складывается старт облачного видео: ответ внутреннего API и первый пакет прямо из HLS облака (HD и SD)
+    echo "== imou: время старта по шагам (API, первый пакет HD, первый пакет SD), с"
+    docker compose exec -T streemcam python -c '
+import re, subprocess, time, httpx
+from streemcam.config import load_config
+cfg = load_config("/app/config.yaml")
+streams = httpx.get(cfg.go2rtc_url + "/api/streams", timeout=10).json()
+def first_packet(url):
+    t0 = time.monotonic()
+    p = subprocess.Popen(["ffprobe", "-v", "error", "-analyzeduration", "500000", "-probesize", "1000000",
+                          "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", url],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    try:
+        line = p.stdout.readline()
+        return "%.1f" % (time.monotonic() - t0) if line else "нет"
+    finally:
+        p.kill()
+for name in sorted(n for n in streams if re.fullmatch(r"imou_[a-z0-9]+", n))[:4]:
+    dev = name[5:].upper()
+    res = []
+    for sd in (0, 1):
+        t0 = time.monotonic()
+        r = httpx.get("%s/imou/%s" % (cfg.internal_url, dev), params={"key": cfg.internal_key, "sd": sd}, timeout=40)
+        api = time.monotonic() - t0
+        url = r.text.split("ffmpeg:", 1)[-1].split("#", 1)[0] if r.status_code == 200 else ""
+        res.append("API %.1f / пакет %s" % (api, first_packet(url) if url.startswith("https://") else "-"))
+    print("%s: HD %s; SD %s" % (name, res[0], res[1]))
+' </dev/null 2>&1 | tail -n 6 | redact
+  fi
   echo "== p2p: запись (последний файл: размер, сколько секунд назад менялся)"
   now=$(date +%s)
   for d in recordings/p2p_*/; do
