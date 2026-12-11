@@ -166,7 +166,8 @@ async def run(cfg: Config) -> None:
         return bot_username[0]
 
     app = create_app(cfg, catalog, access, monitor, access.registry, http, archive=archive,
-                     refresh_status=refresh_status, tg_username=tg_username)
+                     refresh_status=refresh_status, tg_username=tg_username,
+                     imou_live=imou.stream_url if imou is not None else None)
     server = uvicorn.Server(uvicorn.Config(app, host=cfg.listen_host, port=cfg.listen_port,
                                            proxy_headers=True, forwarded_allow_ips="*"))
 
