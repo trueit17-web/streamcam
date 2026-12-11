@@ -252,6 +252,9 @@ echo "== sshd слушает"
 ss -tln | awk '$4 ~ /:22$/ {print $4}' | maskpub
 echo "== imou: строки лога за ${hours} ч"
 docker compose logs --since "${hours}h" --no-color streemcam 2>&1 | grep -i "imou" | grep -v "HTTP Request" | tail -n 40 | redact
+echo "== go2rtc: версия ffmpeg и поддержка readrate_initial_burst"
+docker compose exec -T go2rtc ffmpeg -hide_banner -version </dev/null 2>&1 | head -n 1 | redact
+echo "readrate_initial_burst: $(docker compose exec -T go2rtc ffmpeg -hide_banner -h full </dev/null 2>/dev/null | grep -c readrate_initial_burst)"
 echo "== go2rtc: последние строки"
 docker compose logs --tail 40 --no-color go2rtc | redact
 
