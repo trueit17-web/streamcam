@@ -170,36 +170,26 @@ for n in cams:
 ' </dev/null 2>&1 | tail -n 5
   fi
   if [ "$live_imou" = 1 ]; then
-    # можно ли браузеру играть HLS облака напрямую: CORS для нашего сайта и кодек (только заголовки и плейлист)
-    echo "== imou: HLS облака для браузера (CORS плейлиста / CORS сегмента / кодек / сегментов)"
-    docker compose exec -T streemcam python -c '
+    # можно ли браузеру играть HLS облака напрямую: TLS, CORS для нашего сайта, теги плейлиста (адреса не печатаем)
+    echo "== imou: HLS облака для браузера (TLS, CORS, теги плейлиста)"
+    url=$(docker compose exec -T streemcam python -c '
 import re, httpx
-from urllib.parse import urljoin
 from streemcam.config import load_config
 cfg = load_config("/app/config.yaml")
 streams = httpx.get(cfg.go2rtc_url + "/api/streams", timeout=10).json()
-h = {"Origin": "https://streamcam.top"}
-for name in sorted(n for n in streams if re.fullmatch(r"imou_[a-z0-9]+", n))[:2]:
-    r = httpx.get("%s/imou/%s" % (cfg.internal_url, name[5:].upper()), params={"key": cfg.internal_key}, timeout=40)
-    url = r.text.split("ffmpeg:", 1)[-1].split("#", 1)[0] if r.status_code == 200 else ""
-    if not url.startswith("https://"):
-        print(name + ": -"); continue
-    pl = httpx.get(url, headers=h, timeout=15, follow_redirects=True)
-    text = pl.text
-    codecs = re.findall(r"CODECS=\"([^\"]+)", text)
-    lines = [l for l in text.splitlines() if l and not l.startswith("#")]
-    seg_cors = "-"
-    if lines:
-        u = urljoin(str(pl.url), lines[-1])
-        if lines[-1].endswith(".m3u8"):
-            sub = httpx.get(u, headers=h, timeout=15).text
-            lines = [l for l in sub.splitlines() if l and not l.startswith("#")]
-            u = urljoin(u, lines[-1]) if lines else u
-        sr = httpx.request("OPTIONS", u, headers={**h, "Access-Control-Request-Method": "GET"}, timeout=15)
-        seg_cors = "%s %s" % (sr.status_code, sr.headers.get("access-control-allow-origin", "нет"))
-    print("%s: %s / %s / %s / %d" % (name, pl.headers.get("access-control-allow-origin", "нет"), seg_cors,
-                                     ",".join(codecs) or "не указан", len(lines)))
-' </dev/null 2>&1 | tail -n 4 | redact
+name = sorted(n for n in streams if re.fullmatch(r"imou_[a-z0-9]+", n))[0]
+r = httpx.get("%s/imou/%s" % (cfg.internal_url, name[5:].upper()), params={"key": cfg.internal_key}, timeout=40)
+print(r.text.split("ffmpeg:", 1)[-1].split("#", 1)[0] if r.status_code == 200 else "")
+' </dev/null 2>/dev/null)
+    case "$url" in
+      https://*)
+        docker compose exec -T go2rtc curl -sv -H "Origin: https://streamcam.top" "$url" </dev/null 2>&1 \
+          | grep -aiE "SSL connection|^< HTTP|access-control|^#EXT-X-(VERSION|TARGET|MEDIA-SEQ|STREAM-INF|INDEPENDENT)|^#EXTINF" \
+          | head -n 12 | redact
+        docker compose exec -T go2rtc curl -s -o /dev/null -w "OPTIONS %{http_code}\n" -X OPTIONS -H "Origin: https://streamcam.top" \
+          -H "Access-Control-Request-Method: GET" -D - "$url" </dev/null 2>&1 | grep -aiE "OPTIONS|access-control" | redact ;;
+      *) echo "нет адреса HLS" ;;
+    esac
   fi
   echo "== p2p: запись (последний файл: размер, сколько секунд назад менялся)"
   now=$(date +%s)
