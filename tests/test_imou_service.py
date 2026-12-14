@@ -2,7 +2,8 @@ import pytest
 
 from streemcam.catalog import Catalog
 from streemcam.imou.models import ImouAuthError, ImouCamera, ImouError
-from streemcam.imou.service import AUTH_TEXT, FAIL_TEXT, FAILURE_ALERT_AFTER, ImouService
+from streemcam.imou.service import (AUTH_TEXT, FAIL_TEXT, FAILURE_ALERT_AFTER, MIN_REFRESH_MINUTES,
+                                   OFFLINE_FAST_HOURS, OFFLINE_REFRESH_MINUTES, ImouService)
 
 
 class FakeClient:
@@ -189,3 +190,22 @@ async def test_repeated_stream_errors_back_off_to_an_hour(cfg):
     client.fail = None                  # камера вернулась: адрес получаем, пауза ошибок сбрасывается
     t[0] += 3600
     assert await svc.stream_url("AB12CD") == "https://h/AB12CD.m3u8"
+
+
+async def test_refresh_faster_while_camera_recently_offline(cfg):
+    now = [1000.0]
+    client = FakeClient()
+    svc = ImouService(cfg, Catalog(cfg), client, clock=lambda: now[0])
+    await svc.refresh()
+    assert svc.next_refresh_seconds() == MIN_REFRESH_MINUTES * 60
+    client.cams = [ImouCamera("AB12CD", "Улица", False)]
+    await svc.refresh()
+    assert svc.next_refresh_seconds() == OFFLINE_REFRESH_MINUTES * 60
+    now[0] += OFFLINE_FAST_HOURS * 3600
+    await svc.refresh()
+    assert svc.next_refresh_seconds() == MIN_REFRESH_MINUTES * 60  # давно выключенная не тратит API
+    client.cams = [ImouCamera("AB12CD", "Улица", True)]
+    await svc.refresh()
+    client.cams = [ImouCamera("AB12CD", "Улица", False)]
+    await svc.refresh()
+    assert svc.next_refresh_seconds() == OFFLINE_REFRESH_MINUTES * 60
