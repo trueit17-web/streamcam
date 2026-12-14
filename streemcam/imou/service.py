@@ -23,6 +23,11 @@ RECONNECT_SECONDS = 60
 STREAM_REFRESH_SECONDS = 300
 # список камер меняется редко; каждое обновление — несколько вызовов API на аккаунт
 MIN_REFRESH_MINUTES = 60
+# Пока камера недавно пропала (обычно — свет или интернет в доме), список обновляем чаще: иначе после
+# возвращения камеры сайт и запись ждали бы до часа. Камера, которой нет дольше OFFLINE_FAST_HOURS,
+# перестаёт ускорять обновление, чтобы давно выключенные камеры не тратили баланс API.
+OFFLINE_REFRESH_MINUTES = 10
+OFFLINE_FAST_HOURS = 12
 AUTH_TEXT = "⚠️ Imou: облако отклонило appId/appSecret. Проверьте IMOU_APP_ID и IMOU_APP_SECRET в .env."
 FAIL_TEXT = ("⚠️ Imou: не удаётся получить список камер несколько раз подряд. "
              "Проверьте доступ к облаку Imou и imou.api_url.")
@@ -45,6 +50,7 @@ class ImouService:
         self._asked: dict[str, float] = {}
         self._refresh_after: dict[str, float] = {}
         self._error_wait: dict[str, float] = {}
+        self._offline_since: dict[str, float] = {}
 
     async def refresh(self) -> bool:
         try:
@@ -66,6 +72,12 @@ class ImouService:
         self._failures = 0
         self._auth_alerted = False
         self.catalog.set_imou(cams)
+        now = self._clock()
+        for cam in self.catalog.imou():
+            if cam.online is False:
+                self._offline_since.setdefault(cam.id, now)
+            else:
+                self._offline_since.pop(cam.id, None)
         if self._sync is not None:
             await self._sync.sync()
         return True
@@ -111,7 +123,14 @@ class ImouService:
     async def run(self) -> None:
         while True:
             await self.refresh()
-            await asyncio.sleep(max(self.cfg.imou.refresh_minutes, MIN_REFRESH_MINUTES) * 60)
+            await asyncio.sleep(self.next_refresh_seconds())
+
+    def next_refresh_seconds(self) -> float:
+        minutes = max(self.cfg.imou.refresh_minutes, MIN_REFRESH_MINUTES)
+        now = self._clock()
+        if any(now - since < OFFLINE_FAST_HOURS * 3600 for since in self._offline_since.values()):
+            minutes = min(minutes, OFFLINE_REFRESH_MINUTES)
+        return minutes * 60
 
     async def _alert(self, text: str) -> None:
         if self._on_alert is not None:
