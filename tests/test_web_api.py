@@ -192,3 +192,19 @@ def test_live_traffic_report_counts_browser_bytes(web):
     assert client.post("/api/live/imou_ab12cd", json={"bytes": -1}, headers=h).status_code == 422
     assert client.post("/api/live/imou_ab12cd", json={"bytes": 10**12}, headers=h).status_code == 422
     assert added == [("AB12CD", 12345)]
+
+
+def test_cameras_payload_balance_under_home_for_admins_only(web):
+    from streemcam.identity import Identity
+    from streemcam.imou.usage import GB, TrafficMeter, UsageStore
+    meter = TrafficMeter(UsageStore(":memory:"), ["основной"], lambda d: 0, lambda c: None, 0.25, 1.0,
+                         cameras=lambda: [("AB12CD", "Полт")])
+    meter.set_balance("основной", 5.34)
+    meter.add("AB12CD", 2 * GB)
+    client = TestClient(web.make_app(imou_traffic=meter))
+    admin = Identity("tg", web.access.cfg.admins.telegram[0])
+    r = client.get("/api/cameras", headers=bearer(web.access.issue_session(admin))).json()
+    assert r["balances"] == {"Полт": {"usd": 4.84, "low": False}}
+    web.access.allow(USER, by=admin)
+    r = client.get("/api/cameras", headers=bearer(web.access.issue_session(USER))).json()
+    assert r["balances"] == {}

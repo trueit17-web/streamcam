@@ -126,3 +126,15 @@ def test_format_report():
     assert "2. Полт: сегодня 4.00 ГБ" in text
     assert "баланс ≈ $4.00" in text and "хватит примерно на 4 дн." in text
     assert "1. Город" in text and "баланс не задан" in text
+
+
+def test_homes_and_find_by_home():
+    m = TrafficMeter(UsageStore(":memory:"), ["основной", "аккаунт 2"], {"A": 0, "B": 1, "C": 1}.get,
+                     lambda c: None, 0.25, 1.0,
+                     cameras=lambda: [("A", "Город"), ("B", "Полт"), ("C", "Полт"), ("A", "Смесь"), ("B", "Смесь"),
+                                      ("C", None)])
+    assert m.homes() == {"Город": "основной", "Полт": "аккаунт 2"}
+    assert m.find_account("полт") == "аккаунт 2"
+    assert m.find_account("Смесь") is None
+    m.set_balance("аккаунт 2", 3)
+    assert "2. аккаунт 2 (Полт): сегодня" in format_report(m.report(), 0.25, m.homes())

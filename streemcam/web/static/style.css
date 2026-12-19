@@ -25,6 +25,8 @@ main { padding: 0 16px 16px; }
 .home.open .home-head::after { transform: rotate(90deg); }
 .home-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-count { color: var(--muted); font-weight: 400; }
+.home-balance { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.home-balance.low { color: #e5534b; }
 .home-cams[hidden] { display: none; }
 .home-cams { list-style: none; margin: 8px 0 4px; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .cam { background: var(--card); border-radius: 12px; overflow: hidden; cursor: pointer; position: relative; }

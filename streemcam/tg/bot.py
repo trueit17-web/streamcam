@@ -222,7 +222,7 @@ class TgHandlers:
                 return
             self.traffic.set_balance(account, usd)
             await message.answer(f"Баланс аккаунта «{account}»: ${usd:.2f}. Дальше он уменьшается на трафик.")
-        await message.answer(format_report(self.traffic.report(), self.traffic.price))
+        await message.answer(format_report(self.traffic.report(), self.traffic.price, self.traffic.homes()))
 
 
 def build_router(h: TgHandlers) -> Router:

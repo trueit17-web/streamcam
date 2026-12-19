@@ -91,7 +91,7 @@ class TrafficMeter:
     def __init__(self, store: UsageStore, accounts: list[str], account_of: Callable[[str], int],
                  device_of: Callable[[str], str | None], price_per_gb: float, low_usd: float,
                  timezone: str = "Europe/Kyiv", on_alert: Callable[[str], Awaitable[None]] | None = None,
-                 clock=time.time):
+                 clock=time.time, cameras: Callable[[], list[tuple[str, str | None]]] | None = None):
         self.store = store
         self.accounts = accounts
         self._account_of = account_of
@@ -101,6 +101,7 @@ class TrafficMeter:
         self._tz = ZoneInfo(timezone)
         self._on_alert = on_alert
         self._clock = clock
+        self._cameras = cameras or (lambda: [])  # [(device_id, дом камеры на сайте)]
         self._pending: dict[str, int] = {}
         self._seen: dict[tuple, int] = {}
         self._last_flush = clock()
@@ -168,12 +169,24 @@ class TrafficMeter:
             out.append(item)
         return out
 
+    def homes(self) -> dict[str, str]:
+        """Дом на сайте → аккаунт, если все камеры дома из одного аккаунта (баланс показывается под домом)."""
+        found: dict[str, set[str]] = {}
+        for device_id, home in self._cameras():
+            if home:
+                found.setdefault(home, set()).add(self.account_name(device_id))
+        return {home: next(iter(acc)) for home, acc in found.items() if len(acc) == 1}
+
     def find_account(self, query: str) -> str | None:
+        """Номер аккаунта (как в /balance), его имя или дом на сайте, все камеры которого из этого аккаунта."""
         q = query.strip().casefold()
         names = list(dict.fromkeys(self.accounts))
         if q.isdigit() and 1 <= int(q) <= len(names):
             return names[int(q) - 1]
-        return next((n for n in names if n.casefold() == q), None)
+        by_name = next((n for n in names if n.casefold() == q), None)
+        if by_name is not None:
+            return by_name
+        return next((acc for home, acc in self.homes().items() if home.casefold() == q), None)
 
     def set_balance(self, account: str, usd: float) -> None:
         self.flush()
@@ -213,10 +226,12 @@ class TrafficMeter:
             await asyncio.sleep(POLL_SECONDS)
 
 
-def format_report(items: list[dict], price: float) -> str:
+def format_report(items: list[dict], price: float, homes: dict[str, str] | None = None) -> str:
     lines = [f"Трафик облака Imou (цена ${price:g}/ГБ):"]
     for i, it in enumerate(items, 1):
-        line = f"{i}. {it['account']}: сегодня {it['today_gb']:.2f} ГБ, за 30 дней {it['month_gb']:.1f} ГБ"
+        own = sorted(h for h, acc in (homes or {}).items() if acc == it["account"] and h != it["account"])
+        label = it["account"] + (f" ({', '.join(own)})" if own else "")
+        line = f"{i}. {label}: сегодня {it['today_gb']:.2f} ГБ, за 30 дней {it['month_gb']:.1f} ГБ"
         if it["usd"] is not None:
             line += f", баланс ≈ ${it['usd']:.2f}"
             if it["day_usd"] > 0 and it["usd"] > 0:

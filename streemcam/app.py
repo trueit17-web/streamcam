@@ -60,7 +60,8 @@ def build_traffic_meter(cfg: Config, catalog: Catalog, imou, on_alert):
         return cam.device_id if cam is not None and cam.kind == "imou" else None
 
     return TrafficMeter(UsageStore(cfg.db_path), imou_account_names(cfg), account_of, device_of,
-                        cfg.imou.price_per_gb, cfg.imou.low_balance_usd, cfg.recording.timezone, on_alert=on_alert)
+                        cfg.imou.price_per_gb, cfg.imou.low_balance_usd, cfg.recording.timezone, on_alert=on_alert,
+                        cameras=lambda: [(c.device_id, c.home) for c in catalog.imou()])
 
 
 async def sync_forever(sync, interval_seconds: float) -> None:
