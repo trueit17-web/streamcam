@@ -16,11 +16,13 @@ class MultiImouClient:
     def __init__(self, accounts: list[tuple[object, str | None]]):
         self._accounts = accounts
         self._owner: dict[str, object] = {}
+        self._index: dict[str, int] = {}
         self._last: dict[int, list[ImouCamera]] = {}
 
     async def list_cameras(self) -> list[ImouCamera]:
         cams: dict[str, ImouCamera] = {}
         owner: dict[str, object] = {}
+        index: dict[str, int] = {}
         first_error: ImouError | None = None
         answered = False
         for i, (client, home) in enumerate(self._accounts):
@@ -41,11 +43,17 @@ class MultiImouClient:
                     cam = dataclasses.replace(cam, home=home)
                 cams[cam.device_id] = cam
                 owner[cam.device_id] = client
+                index[cam.device_id] = i
         if not answered and first_error is not None:
             raise first_error
         self._owner = owner
+        self._index = index
         return list(cams.values())
 
     async def stream_urls(self, device_id: str) -> dict[int, str]:
         client = self._owner.get(device_id) or self._accounts[0][0]
         return await client.stream_urls(device_id)
+
+    def account_of(self, device_id: str) -> int:
+        """Номер аккаунта (по порядку в конфиге: 0 — основной), который отдаёт видео камеры."""
+        return self._index.get(device_id, 0)

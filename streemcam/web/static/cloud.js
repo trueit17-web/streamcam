@@ -5,6 +5,9 @@
 // плеер сервера (go2rtc), как раньше.
 const HEVC = 'video/mp4; codecs="hvc1.1.6.L120.90"';
 const START_TIMEOUT_MS = 12000;
+// Трафик облака Imou платный, а сервер не видит, сколько браузер скачал напрямую. Раз в REPORT_MS
+// (и при остановке) сообщаем объём серверу — он учитывает его в оценке баланса (/balance).
+const REPORT_MS = 30000;
 const HLS_CONFIG = {
   liveSyncDurationCount: 2,   // старт за два сегмента (~8 с) до живого края: сегменты уже лежат в облаке
   maxBufferLength: 10,
@@ -54,6 +57,20 @@ class CloudStream extends HTMLElement {
     this.fallback = null;   // () => элемент плеера сервера
     this.stopped = false;
     this.timer = null;
+    this.loaded = 0;        // байт скачано из облака и ещё не сообщено серверу
+    this.reportTimer = null;
+  }
+
+  report() {
+    const bytes = this.loaded;
+    if (!bytes || !this.liveUrl) return;
+    this.loaded = 0;
+    fetch(this.liveUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bytes }),
+      keepalive: true,
+    }).catch(() => {});
   }
 
   // кнопки звука и «во весь экран» работают с тем <video>, что играет сейчас
@@ -86,6 +103,10 @@ class CloudStream extends HTMLElement {
         if (!Hls?.isSupported()) throw new Error("hls.js unsupported");
         const hls = this.hls = new Hls(HLS_CONFIG);
         hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) this.fail(); });
+        const count = (_, data) => { this.loaded += data?.frag?.stats?.loaded || data?.stats?.loaded || 0; };
+        hls.on(Hls.Events.FRAG_LOADED, count);
+        hls.on(Hls.Events.LEVEL_LOADED, count);
+        this.reportTimer = setInterval(() => this.report(), REPORT_MS);
         hls.loadSource(url);
         hls.attachMedia(this.own);
       } else {
@@ -100,6 +121,8 @@ class CloudStream extends HTMLElement {
 
   dropOwn() {
     clearTimeout(this.timer);
+    clearInterval(this.reportTimer);
+    this.report();
     if (this.hls) { this.hls.destroy(); this.hls = null; }
     this.own.pause();
     this.own.removeAttribute("src");

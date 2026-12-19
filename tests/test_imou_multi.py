@@ -64,3 +64,13 @@ async def test_failed_account_keeps_last_known_cameras():
     cams = {c.device_id for c in await multi.list_cameras()}
     assert cams == {"A", "O"}
     assert await multi.stream_urls("A") == {0: "main:A"}
+
+
+async def test_account_of_is_owner_index():
+    main = Fake("main", [ImouCamera("A", "Мой двор", True), ImouCamera("S", "Чужая", True)])
+    owner = Fake("owner", [ImouCamera("S", "Ворота", True)])
+    multi = MultiImouClient([(main, None), (owner, "Дача")])
+    await multi.list_cameras()
+    assert multi.account_of("A") == 0
+    assert multi.account_of("S") == 1
+    assert multi.account_of("unknown") == 0

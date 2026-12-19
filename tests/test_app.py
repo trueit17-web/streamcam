@@ -140,3 +140,12 @@ def test_needs_internal_api(make_cfg):
     assert needs_internal_api(make_cfg()) is False
     assert needs_internal_api(make_cfg(tuya={"enabled": True}, **key)) is True
     assert needs_internal_api(make_cfg(imou={"enabled": True, "app_id": "a", "app_secret": "s"}, **key)) is True
+
+
+def test_imou_account_names(cfg):
+    from streemcam.app import imou_account_names
+    from streemcam.config import ImouAccount
+    imou = cfg.imou.model_copy(update={"home": "Город", "accounts": [
+        ImouAccount(app_id="a", app_secret="b", home="Полт"), ImouAccount(), ImouAccount(app_id="c", app_secret="d")]})
+    assert imou_account_names(cfg.model_copy(update={"imou": imou})) == ["Город", "Полт", "аккаунт 3"]
+    assert imou_account_names(cfg) == ["основной"]

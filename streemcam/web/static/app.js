@@ -248,13 +248,23 @@ function homeSummary(cams) {
   return offline ? `${cams.length} · ${offline} офлайн` : String(cams.length);
 }
 
+// Примерный баланс аккаунта Imou этого дома (сервер присылает только админам)
+function showBalance(el, home) {
+  const b = (info?.balances || {})[home];
+  el.hidden = !b;
+  if (!b) return;
+  el.textContent = `Баланс Imou ≈ $${b.usd.toFixed(2)}`;
+  el.classList.toggle("low", b.low);
+}
+
 function homeGroup(home, cams) {
   const group = document.createElement("li");
   group.className = "home";
   const head = document.createElement("button");
   head.className = "home-head";
-  head.innerHTML = `<span class="home-name"></span><span class="home-count"></span>`;
-  head.querySelector(".home-name").textContent = home;
+  head.innerHTML = `<span class="home-name"><span class="home-title"></span><small class="home-balance" hidden></small></span><span class="home-count"></span>`;
+  head.querySelector(".home-title").textContent = home;
+  showBalance(head.querySelector(".home-balance"), home);
   head.querySelector(".home-count").textContent = homeSummary(cams);
   const list = document.createElement("ul");
   list.className = "home-cams";

@@ -12,7 +12,7 @@ from ..tuya.models import TuyaError
 log = logging.getLogger(__name__)
 
 
-def create_internal_app(catalog: Catalog, tuya, internal_key: str | None, imou=None) -> FastAPI:
+def create_internal_app(catalog: Catalog, tuya, internal_key: str | None, imou=None, traffic=None) -> FastAPI:
     """Внутренний API только для go2rtc (docker-сеть). Выдаёт свежие ссылки на потоки Tuya и Imou."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -51,5 +51,18 @@ def create_internal_app(catalog: Catalog, tuya, internal_key: str | None, imou=N
         # HLS читаем в реальном темпе (шаблон IMOU_HLS_INPUT в go2rtc.yaml), облачный RTSP — как есть
         input_arg = f"#input={IMOU_HLS_INPUT}" if url.startswith("https://") else ""
         return PlainTextResponse(f"ffmpeg:{url}{input_arg}#video=copy#audio=aac")
+
+    @app.get("/imou-traffic")
+    async def imou_traffic(key: str = ""):
+        """Трафик и оценка баланса по номерам аккаунтов, без имён: для лога статуса (он публичный)."""
+        if not internal_key or not hmac.compare_digest(key.encode(), internal_key.encode()):
+            return PlainTextResponse("forbidden", status_code=403)
+        if traffic is None:
+            return PlainTextResponse("imou disabled", status_code=404)
+        items = traffic.report()
+        return {"price_per_gb": traffic.price, "accounts": [
+            {"n": i, "today_gb": round(it["today_gb"], 3), "month_gb": round(it["month_gb"], 2),
+             "usd": None if it["usd"] is None else round(it["usd"], 2), "day_usd": round(it["day_usd"], 2)}
+            for i, it in enumerate(items, 1)]}
 
     return app

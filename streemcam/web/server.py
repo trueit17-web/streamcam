@@ -11,7 +11,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketDisconnect
 from websockets.asyncio.client import connect as ws_connect
 from websockets.exceptions import WebSocketException as UpstreamError
@@ -22,6 +22,7 @@ from ..config import Config
 from ..go2rtc_config import LIVE_SUFFIX
 from ..go2rtc_sync import compat_name
 from ..identity import Identity
+from ..imou.usage import MAX_REPORT_BYTES
 from ..recording.archive import Archive
 from ..streams import StreamLimitError, StreamRegistry, TranscodeLimiter
 from ..tg_auth import TgAuthError
@@ -126,6 +127,10 @@ class LinkIn(BaseModel):
     t: str
 
 
+class TrafficIn(BaseModel):
+    bytes: int = Field(ge=0, le=MAX_REPORT_BYTES)
+
+
 REFRESH_MIN_SECONDS = 30
 
 
@@ -135,9 +140,10 @@ def _denied(ident: Identity) -> JSONResponse:
 
 def create_app(cfg: Config, catalog: Catalog, access: Access, monitor, registry: StreamRegistry,
                http: httpx.AsyncClient, upstream_connect=None, archive: Archive | None = None,
-               refresh_status=None, tg_username=None, imou_live=None) -> FastAPI:
+               refresh_status=None, tg_username=None, imou_live=None, imou_traffic=None) -> FastAPI:
     """tg_username — async-функция, возвращающая имя бота (для кнопки «Войти через Telegram» на сайте).
-    imou_live — async-функция device_id → адрес живого HLS в облаке Imou (браузер играет его напрямую)."""
+    imou_live — async-функция device_id → адрес живого HLS в облаке Imou (браузер играет его напрямую).
+    imou_traffic — счётчик трафика Imou (TrafficMeter): браузер сообщает, сколько скачал из облака напрямую."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     index_html = _index_html()
     web_html = _index_html("web.html")
@@ -219,8 +225,20 @@ def create_app(cfg: Config, catalog: Catalog, access: Access, monitor, registry:
             return _denied(e.identity)
         return {"token": access.issue_session(ident, cfg.web_session_days * 24)}
 
-    def cameras_payload() -> dict:
+    def balances(user: Identity) -> dict:
+        """Оценка баланса Imou по домам сайта (дом, все камеры которого из одного аккаунта) — только админам."""
+        if imou_traffic is None or not access.is_admin(user):
+            return {}
+        by_account = {}
+        for it in imou_traffic.report():
+            if it["usd"] is not None:
+                low = it["usd"] < max(imou_traffic.low_usd, 2 * it["day_usd"])
+                by_account[it["account"]] = {"usd": round(it["usd"], 2), "low": low}
+        return {home: by_account[acc] for home, acc in imou_traffic.homes().items() if acc in by_account}
+
+    def cameras_payload(user: Identity) -> dict:
         return {
+            "balances": balances(user),
             "player_mode": cfg.player_mode,
             "max_streams": cfg.max_streams_per_user,
             "max_transcodes": cfg.max_transcodes,
@@ -232,7 +250,7 @@ def create_app(cfg: Config, catalog: Catalog, access: Access, monitor, registry:
 
     @app.get("/api/cameras")
     async def cameras(user: Identity = Depends(current_user)):
-        return cameras_payload()
+        return cameras_payload(user)
 
     @app.post("/api/cameras/refresh")
     async def cameras_refresh(user: Identity = Depends(current_user)):
@@ -243,7 +261,7 @@ def create_app(cfg: Config, catalog: Catalog, access: Access, monitor, registry:
                 if not last_refresh or now - last_refresh[0] >= REFRESH_MIN_SECONDS:
                     last_refresh[:] = [now]
                     await refresh_status()
-        return cameras_payload()
+        return cameras_payload(user)
 
     @app.get("/api/snapshot/{cam_id}")
     async def snapshot(cam_id: str, user: Identity = Depends(current_user)):
@@ -270,6 +288,17 @@ def create_app(cfg: Config, catalog: Catalog, access: Access, monitor, registry:
         if not isinstance(url, str) or not url.startswith("https://"):
             raise HTTPException(404, "no direct stream")
         return JSONResponse({"hls": url}, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/live/{cam_id}")
+    async def live_traffic(cam_id: str, body: TrafficIn, user: Identity = Depends(current_user)):
+        """Браузер сообщает, сколько байт видео скачал из облака напрямую: этот трафик Imou тоже платный,
+        а сервер его не видит. Нужен для оценки баланса (/balance)."""
+        cam = catalog.get(cam_id)
+        if cam is None or cam.kind != "imou" or not cam.device_id:
+            raise HTTPException(404, "not an imou camera")
+        if imou_traffic is not None:
+            imou_traffic.add(cam.device_id, body.bytes)
+        return Response(status_code=204)
 
     def _archive() -> Archive:
         if archive is None:

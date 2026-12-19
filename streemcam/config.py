@@ -137,6 +137,9 @@ class ImouConfig(BaseModel):
     # брать из облака только камеры этих домов (остальные, например подключённые через P2P, не трогаем
     # и не тратим на них запросы и трафик); пусто — все камеры аккаунтов
     only_homes: list[str] = []
+    # цена трафика облака ($ за ГБ) для оценки баланса (/balance) и порог предупреждения админам
+    price_per_gb: float = Field(default=0.25, ge=0)
+    low_balance_usd: float = Field(default=1.0, ge=0)
 
     @field_validator("app_id", "app_secret", mode="before")
     @classmethod

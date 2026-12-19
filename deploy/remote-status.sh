@@ -89,6 +89,31 @@ for name in sorted(n for n in streams if re.fullmatch(r"imou_[a-z0-9]+", n)):
     body = "ok" if r.status_code == 200 else r.text[:80]
     print(name, r.status_code, body)
 ' </dev/null 2>&1 | tail -n 40 | redact
+# Трафик облака Imou и оценка баланса (по номерам аккаунтов, без имён домов), плюс поля счётчика у
+# источников go2rtc — чтобы проверить, что go2rtc отдаёт байты (только имена полей и числа, без адресов)
+echo "== imou: трафик и оценка баланса"
+docker compose exec -T streemcam python -c '
+import re, httpx
+from streemcam.config import load_config
+cfg = load_config("/app/config.yaml")
+r = httpx.get(cfg.internal_url + "/imou-traffic", params={"key": cfg.internal_key}, timeout=10)
+if r.status_code != 200:
+    print("нет данных:", r.status_code)
+else:
+    d = r.json()
+    for a in d["accounts"]:
+        usd = "не задан" if a["usd"] is None else "~$%.2f" % a["usd"]
+        print("аккаунт %d: сегодня %.2f ГБ, за 30 дн. %.1f ГБ, ~$%.2f/день, баланс %s" % (
+            a["n"], a["today_gb"], a["month_gb"], a["day_usd"], usd))
+streams = httpx.get(cfg.go2rtc_url + "/api/streams", timeout=10).json()
+total, keys = 0, set()
+for name, st in streams.items():
+    if re.fullmatch(r"imou_[a-z0-9]+(~rec)?", name):
+        for p in st.get("producers") or []:
+            keys.update(k for k in p if "recv" in k or "byte" in k)
+            total += p.get("bytes_recv", p.get("recv", 0)) or 0
+print("go2rtc: поля счётчика %s, сейчас получено источниками облака %.2f ГБ" % (sorted(keys), total / 1e9))
+' </dev/null 2>&1 | tail -n 12 | redact
 # P2P-туннели к камерам Imou (dh-p2p): лог уже без адресов, плюс проверка, что RTSP камеры отвечает
 if docker compose ps --status running --services | grep -qx dhp2p; then
   echo "== p2p: последние строки"

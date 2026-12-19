@@ -361,7 +361,15 @@ function renderGrid() {
   const map = homes();
   const home = state.home && map.has(state.home) ? state.home : null;
   const cams = camsOf(home);
-  $("#grid-title").textContent = home || (map.size > 1 ? "Все камеры" : [...map.keys()][0] || "Камеры");
+  const title = home || (map.size > 1 ? "Все камеры" : [...map.keys()][0] || "Камеры");
+  $("#grid-title").textContent = title;
+  // примерный баланс аккаунта Imou этого дома (сервер присылает только админам)
+  const bal = (info.balances || {})[title];
+  $("#grid-balance").hidden = !bal;
+  if (bal) {
+    $("#grid-balance").textContent = `Баланс Imou ≈ $${bal.usd.toFixed(2)}`;
+    $("#grid-balance").classList.toggle("low", bal.low);
+  }
   const off = cams.filter((c) => c.online === false).length;
   $("#grid-count").textContent = off ? `${cams.length} · ${off} офлайн` : `${cams.length}`;
   const online = cams.filter((c) => c.online !== false);
