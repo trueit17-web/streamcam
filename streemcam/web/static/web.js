@@ -370,7 +370,7 @@ function renderGrid() {
   const cams = camsOf(home);
   const title = home || (map.size > 1 ? "Все камеры" : [...map.keys()][0] || "Камеры");
   $("#grid-title").textContent = title;
-  // примерный баланс аккаунта Imou этого дома (сервер присылает только админам)
+  // примерный баланс аккаунта Imou этого дома
   const bal = (info.balances || {})[title];
   $("#grid-balance").hidden = !bal;
   if (bal) {
