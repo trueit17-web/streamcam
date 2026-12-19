@@ -127,3 +127,5 @@ main { max-width: 1400px; margin: 0 auto; padding: 20px 24px 40px; }
 .grid-head { display: flex; flex-direction: column; }
 #grid-balance { font-size: 12px; }
 #grid-balance.low { color: #e5534b; opacity: 1; }
+.homes .balance { display: block; font-size: 11px; opacity: .8; }
+.homes .balance.low { color: #e5534b; opacity: 1; }
