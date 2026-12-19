@@ -1,8 +1,9 @@
 import logging
 
-from aiogram import Bot, Dispatcher, Router
+from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command, CommandObject
-from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
+from aiogram.types import (BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, Message,
+                           ReplyKeyboardMarkup, WebAppInfo)
 
 from ..access import Access
 from ..admin import USAGE, format_users, parse_target
@@ -16,6 +17,11 @@ from ..tuya.qr import qr_png
 log = logging.getLogger(__name__)
 
 BUTTON_TEXT = "📹 Камеры"
+BALANCE_BUTTON = "💰 Балансы"
+# постоянные кнопки внизу чата (только в личке). «Камеры» — обычная кнопка: бот отвечает кнопкой мини-приложения,
+# потому что мини-приложение, открытое кнопкой клавиатуры, не получает данных входа Telegram
+KEYBOARD = ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=BUTTON_TEXT), KeyboardButton(text=BALANCE_BUTTON)]],
+                               resize_keyboard=True, is_persistent=True)
 WEB_LOGIN_PREFIX = "login_"  # /start login_<код> — вход на сайт из приложения Telegram
 
 TUYA_USAGE = ("Использование: /tuya_login <код пользователя>. Код — в приложении Smart Life/Tuya Smart: "
@@ -64,6 +70,22 @@ class TgHandlers:
         else:
             markup = self._link_markup()
         await message.answer("Нажмите, чтобы открыть камеры:", reply_markup=markup)
+        if message.chat.type == "private" and command is not None and command.command == "start":
+            await message.answer(f"Кнопки «{BUTTON_TEXT}» и «{BALANCE_BUTTON}» — внизу чата.", reply_markup=KEYBOARD)
+
+    async def balances(self, message: Message) -> None:
+        """Кнопка «Балансы»: трафик облака Imou и оценка баланса — всем, у кого есть доступ."""
+        ident = self._ident(message)
+        if ident is None:
+            return
+        if not self.access.is_allowed(ident):
+            await message.answer(f"Нет доступа. Ваш ID: {ident.user_id} — передайте его администратору.")
+            return
+        if self.traffic is None:
+            await message.answer("Баланс облака Imou не считается (imou.enabled выключен).")
+            return
+        await message.answer(format_report(self.traffic.report(), self.traffic.price, self.traffic.homes(),
+                                           admin=self.access.is_admin(ident)))
 
     async def _web_login(self, message: Message, ident: Identity, code: str) -> None:
         if not self.access.is_allowed(ident):
@@ -203,13 +225,17 @@ class TgHandlers:
         await message.answer("Выход из Tuya выполнен, камеры Tuya убраны из списка.")
 
     async def balance(self, message: Message, command: CommandObject) -> None:
-        """/balance — трафик облака Imou и оценка баланса; /balance <номер или имя> <сумма> — задать баланс."""
+        """/balance — трафик облака Imou и оценка баланса (всем с доступом);
+        /balance <номер, имя или дом> <сумма> — задать баланс (админ)."""
+        args = (command.args or "").split()
+        if not args:
+            await self.balances(message)
+            return
         if await self._require_admin(message) is None:
             return
         if self.traffic is None:
             await message.answer("Интеграция Imou отключена в конфиге (imou.enabled).")
             return
-        args = (command.args or "").split()
         if args:
             try:
                 usd = float(args[-1].replace(",", ".").lstrip("$"))
@@ -237,6 +263,8 @@ def build_router(h: TgHandlers) -> Router:
     router.message.register(h.tuya_status, Command("tuya_status"))
     router.message.register(h.tuya_logout, Command("tuya_logout"))
     router.message.register(h.balance, Command("balance"))
+    router.message.register(h.cams, F.text == BUTTON_TEXT)
+    router.message.register(h.balances, F.text == BALANCE_BUTTON)
     return router
 
 

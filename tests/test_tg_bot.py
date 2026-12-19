@@ -154,3 +154,16 @@ async def test_start_login_denied_user(h, access):
     await h.cams(msg, cmd("start", f"login_{code}"))
     assert "Нет доступа" in text_of(msg)
     assert access.poll_web_login(code) is None
+
+
+async def test_start_in_private_adds_keyboard(h):
+    from aiogram.filters import CommandObject
+    from aiogram.types import ReplyKeyboardMarkup
+    msg = make_msg()
+    await h.cams(msg, CommandObject(prefix="/", command="start"))
+    kb = msg.answer.call_args_list[-1].kwargs["reply_markup"]
+    assert isinstance(kb, ReplyKeyboardMarkup)
+    assert [b.text for b in kb.keyboard[0]] == ["📹 Камеры", "💰 Балансы"]
+    msg = make_msg()
+    await h.cams(msg)  # нажатие кнопки «Камеры» — только кнопка мини-приложения
+    assert msg.answer.call_count == 1

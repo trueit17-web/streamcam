@@ -66,4 +66,19 @@ async def test_balance_non_admin_and_disabled(cfg, access, meter):
     assert meter.store.balance("Полт") is None
     msg = make_msg()
     await TgHandlers(cfg, access, "https://t.me/bot/cams").balance(msg, cmd())
-    assert "отключена" in texts(msg)[0]
+    assert "не считается" in texts(msg)[0]
+
+
+async def test_balances_button_for_allowed_users_without_admin_hint(cfg, access, meter):
+    from streemcam.identity import Identity
+    h = TgHandlers(cfg, access, "https://t.me/bot/cams", traffic=meter)
+    access.allow(Identity("tg", 555), by=Identity("tg", 1))
+    msg = make_msg(user_id=555)
+    await h.balances(msg)
+    assert "2. Полт: сегодня 2.00 ГБ" in texts(msg)[0] and "/balance" not in texts(msg)[0]
+    msg = make_msg(user_id=555)
+    await h.balance(msg, cmd())  # /balance без суммы — тоже можно
+    assert "Полт" in texts(msg)[0]
+    msg = make_msg(user_id=777)
+    await h.balances(msg)
+    assert texts(msg)[0].startswith("Нет доступа")

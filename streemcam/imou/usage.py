@@ -226,7 +226,7 @@ class TrafficMeter:
             await asyncio.sleep(POLL_SECONDS)
 
 
-def format_report(items: list[dict], price: float, homes: dict[str, str] | None = None) -> str:
+def format_report(items: list[dict], price: float, homes: dict[str, str] | None = None, admin: bool = True) -> str:
     lines = [f"Трафик облака Imou (цена ${price:g}/ГБ):"]
     for i, it in enumerate(items, 1):
         own = sorted(h for h, acc in (homes or {}).items() if acc == it["account"] and h != it["account"])
@@ -239,5 +239,6 @@ def format_report(items: list[dict], price: float, homes: dict[str, str] | None 
         else:
             line += ", баланс не задан"
         lines.append(line)
-    lines.append("Задать баланс из консоли Imou: /balance <номер или имя> <сумма в $>")
+    if admin:
+        lines.append("Задать баланс из консоли Imou: /balance <номер или имя> <сумма в $>")
     return "\n".join(lines)
