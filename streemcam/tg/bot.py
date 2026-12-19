@@ -9,6 +9,7 @@ from ..admin import USAGE, format_users, parse_target
 from ..catalog import CameraInfo
 from ..config import Config
 from ..identity import Identity
+from ..imou.usage import format_report
 from ..tuya.models import TuyaLoginError
 from ..tuya.qr import qr_png
 
@@ -31,11 +32,12 @@ def format_tuya_cameras(cams: list[CameraInfo]) -> str:
 
 
 class TgHandlers:
-    def __init__(self, cfg: Config, access: Access, mini_app_link: str, tuya=None):
+    def __init__(self, cfg: Config, access: Access, mini_app_link: str, tuya=None, traffic=None):
         self.cfg = cfg
         self.access = access
         self.mini_app_link = mini_app_link
         self.tuya = tuya
+        self.traffic = traffic
 
     @staticmethod
     def _ident(message: Message) -> Identity | None:
@@ -200,6 +202,28 @@ class TgHandlers:
         await self.tuya.logout()
         await message.answer("Выход из Tuya выполнен, камеры Tuya убраны из списка.")
 
+    async def balance(self, message: Message, command: CommandObject) -> None:
+        """/balance — трафик облака Imou и оценка баланса; /balance <номер или имя> <сумма> — задать баланс."""
+        if await self._require_admin(message) is None:
+            return
+        if self.traffic is None:
+            await message.answer("Интеграция Imou отключена в конфиге (imou.enabled).")
+            return
+        args = (command.args or "").split()
+        if args:
+            try:
+                usd = float(args[-1].replace(",", ".").lstrip("$"))
+            except ValueError:
+                usd = None
+            account = self.traffic.find_account(" ".join(args[:-1])) if len(args) >= 2 else None
+            if usd is None or usd < 0 or account is None:
+                await message.answer("Использование: /balance <номер или имя аккаунта> <сумма в $>, "
+                                     "например /balance 1 5.34. Номера и имена — в /balance без аргументов.")
+                return
+            self.traffic.set_balance(account, usd)
+            await message.answer(f"Баланс аккаунта «{account}»: ${usd:.2f}. Дальше он уменьшается на трафик.")
+        await message.answer(format_report(self.traffic.report(), self.traffic.price))
+
 
 def build_router(h: TgHandlers) -> Router:
     router = Router()
@@ -212,6 +236,7 @@ def build_router(h: TgHandlers) -> Router:
     router.message.register(h.tuya_login, Command("tuya_login"))
     router.message.register(h.tuya_status, Command("tuya_status"))
     router.message.register(h.tuya_logout, Command("tuya_logout"))
+    router.message.register(h.balance, Command("balance"))
     return router
 
 
@@ -223,10 +248,10 @@ async def notify_admins(bot: Bot, cfg: Config, text: str) -> None:
             log.warning("cannot notify admin %s: %s", uid, e)
 
 
-async def run_telegram(bot: Bot, cfg: Config, access: Access, tuya=None) -> None:
+async def run_telegram(bot: Bot, cfg: Config, access: Access, tuya=None, traffic=None) -> None:
     me = await bot.get_me()
     link = f"https://t.me/{me.username}/{cfg.telegram.mini_app_short_name}"
     dp = Dispatcher()
-    dp.include_router(build_router(TgHandlers(cfg, access, link, tuya=tuya)))
+    dp.include_router(build_router(TgHandlers(cfg, access, link, tuya=tuya, traffic=traffic)))
     log.info("telegram bot @%s started", me.username)
     await dp.start_polling(bot, handle_signals=False, close_bot_session=False)

@@ -172,3 +172,23 @@ def test_live_direct_falls_back_when_cloud_fails(web):
     assert TestClient(web.make_app(imou_live=rtsp)).get(
         "/api/live/imou_ab12cd", headers=bearer(token)).status_code == 404
     assert TestClient(web.make_app()).get("/api/live/imou_ab12cd", headers=bearer(token)).status_code == 404
+
+
+def test_live_traffic_report_counts_browser_bytes(web):
+    from streemcam.imou.models import ImouCamera
+    web.catalog.set_imou([ImouCamera("AB12CD", "Улица", True)])
+    added = []
+
+    class Meter:
+        def add(self, device_id, n):
+            added.append((device_id, n))
+
+    client = TestClient(web.make_app(imou_traffic=Meter()))
+    h = bearer(web.access.issue_session(USER))
+    assert client.post("/api/live/imou_ab12cd", json={"bytes": 12345}, headers=h).status_code == 204
+    assert added == [("AB12CD", 12345)]
+    assert client.post("/api/live/imou_ab12cd", json={"bytes": 12345}).status_code == 401
+    assert client.post("/api/live/yard", json={"bytes": 1}, headers=h).status_code == 404
+    assert client.post("/api/live/imou_ab12cd", json={"bytes": -1}, headers=h).status_code == 422
+    assert client.post("/api/live/imou_ab12cd", json={"bytes": 10**12}, headers=h).status_code == 422
+    assert added == [("AB12CD", 12345)]

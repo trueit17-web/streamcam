@@ -43,6 +43,26 @@ def build_imou(cfg: Config, catalog: Catalog, sync, on_alert):
     return ImouService(cfg, catalog, client, sync=sync, on_alert=on_alert)
 
 
+def imou_account_names(cfg: Config) -> list[str]:
+    """Имена аккаунтов Imou по порядку, как их нумерует MultiImouClient: основной, затем imou.accounts с ключами."""
+    extra = [a for a in cfg.imou.accounts if a.app_id and a.app_secret]
+    names = [cfg.imou.home or "основной"]
+    names += [a.home or f"аккаунт {i}" for i, a in enumerate(extra, 2)]
+    return names
+
+
+def build_traffic_meter(cfg: Config, catalog: Catalog, imou, on_alert):
+    from .imou.usage import TrafficMeter, UsageStore
+    account_of = getattr(imou.client, "account_of", lambda _device_id: 0)
+
+    def device_of(cam_id: str) -> str | None:
+        cam = catalog.get(cam_id)
+        return cam.device_id if cam is not None and cam.kind == "imou" else None
+
+    return TrafficMeter(UsageStore(cfg.db_path), imou_account_names(cfg), account_of, device_of,
+                        cfg.imou.price_per_gb, cfg.imou.low_balance_usd, cfg.recording.timezone, on_alert=on_alert)
+
+
 async def sync_forever(sync, interval_seconds: float) -> None:
     while True:
         await sync.sync()
@@ -140,6 +160,7 @@ async def run(cfg: Config) -> None:
         tuya = TuyaService(cfg, catalog, TuyaStore(cfg.db_path), sync=sync, on_alert=on_admin_alert)
         tuya.load()
     imou = build_imou(cfg, catalog, sync, on_admin_alert)
+    traffic = build_traffic_meter(cfg, catalog, imou, on_admin_alert) if imou is not None else None
 
     archive = recorder = None
     if cfg.recording.enabled:
@@ -167,7 +188,7 @@ async def run(cfg: Config) -> None:
 
     app = create_app(cfg, catalog, access, monitor, access.registry, http, archive=archive,
                      refresh_status=refresh_status, tg_username=tg_username,
-                     imou_live=imou.stream_url if imou is not None else None)
+                     imou_live=imou.stream_url if imou is not None else None, imou_traffic=traffic)
     server = uvicorn.Server(uvicorn.Config(app, host=cfg.listen_host, port=cfg.listen_port,
                                            proxy_headers=True, forwarded_allow_ips="*"))
 
@@ -177,7 +198,7 @@ async def run(cfg: Config) -> None:
         host, port = parse_listen(cfg.internal_listen)
 
         async def serve_internal() -> None:
-            internal = create_internal_app(catalog, tuya, cfg.internal_key, imou=imou)
+            internal = create_internal_app(catalog, tuya, cfg.internal_key, imou=imou, traffic=traffic)
             server = uvicorn.Server(uvicorn.Config(internal, host=host, port=port, log_level="warning"))
             await server.serve()
 
@@ -186,12 +207,14 @@ async def run(cfg: Config) -> None:
         background.append(asyncio.create_task(supervise("tuya", tuya.run)))
     if imou is not None:
         background.append(asyncio.create_task(supervise("imou", imou.run)))
+        background.append(asyncio.create_task(
+            supervise("imou-traffic", lambda: traffic.run(http, cfg.go2rtc_url))))
     if tuya is None and imou is None:
         background.append(asyncio.create_task(supervise("go2rtc-sync", lambda: sync_forever(sync, 600))))
     if tg_bot is not None:
         from .tg.bot import run_telegram
         background.append(asyncio.create_task(
-            supervise("telegram", lambda: run_telegram(tg_bot, cfg, access, tuya))))
+            supervise("telegram", lambda: run_telegram(tg_bot, cfg, access, tuya, traffic))))
     else:
         log.info("telegram bot disabled (no token)")
     if cfg.discord.bot_token:

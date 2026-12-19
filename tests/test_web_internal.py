@@ -143,3 +143,18 @@ def test_imou_cloud_rtsp_without_hls_input(cfg):
     client, _ = make_imou(cfg, imou=RtspImou())
     r = client.get(f"/imou/AB12CD?key={KEY}")
     assert r.text == "ffmpeg:rtsp://cloud/AB12CD#video=copy#audio=aac"
+
+
+def test_imou_traffic_report_without_names(cfg):
+    from streemcam.imou.usage import GB, TrafficMeter, UsageStore
+    meter = TrafficMeter(UsageStore(":memory:"), ["Город", "Полт"], lambda d: 1, lambda c: None, 0.25, 1.0)
+    meter.set_balance("Полт", 5.0)
+    meter.add("X", 2 * GB)
+    client = TestClient(create_internal_app(Catalog(cfg), None, KEY, traffic=meter))
+    assert client.get("/imou-traffic?key=wrong").status_code == 403
+    d = client.get(f"/imou-traffic?key={KEY}").json()
+    assert d["price_per_gb"] == 0.25
+    assert d["accounts"][1] == {"n": 2, "today_gb": 2.0, "month_gb": 2.0, "usd": 4.5, "day_usd": 0.5}
+    assert d["accounts"][0]["usd"] is None
+    assert "Полт" not in str(d)
+    assert TestClient(create_internal_app(Catalog(cfg), None, KEY)).get(f"/imou-traffic?key={KEY}").status_code == 404
