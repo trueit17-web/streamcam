@@ -113,6 +113,16 @@ for name, st in streams.items():
             keys.update(k for k in p if "recv" in k or "byte" in k)
             total += p.get("bytes_recv", p.get("recv", 0)) or 0
 print("go2rtc: поля счётчика %s, сейчас получено источниками облака %.2f ГБ" % (sorted(keys), total / 1e9))
+# что сайт отдаёт админу: для скольких домов есть баланс (без имён и сумм)
+from streemcam.access import Access
+from streemcam.db import Store
+from streemcam.identity import Identity
+from streemcam.streams import StreamRegistry
+if cfg.admins.telegram:
+    token = Access(cfg, Store(cfg.db_path), StreamRegistry(1)).issue_session(Identity("tg", cfg.admins.telegram[0]))
+    r = httpx.get("http://127.0.0.1:%d/api/cameras" % cfg.listen_port, headers={"Authorization": "Bearer " + token}, timeout=10)
+    b = r.json().get("balances", {}) if r.status_code == 200 else None
+    print("сайт: ответ /api/cameras %d, балансов у домов: %s" % (r.status_code, "?" if b is None else len(b)))
 ' </dev/null 2>&1 | tail -n 12 | redact
 # P2P-туннели к камерам Imou (dh-p2p): лог уже без адресов, плюс проверка, что RTSP камеры отвечает
 if docker compose ps --status running --services | grep -qx dhp2p; then

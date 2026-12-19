@@ -321,6 +321,13 @@ function renderHomes() {
     b.firstChild.textContent = home;
     const off = cams.filter((c) => c.online === false).length;
     b.querySelector(".count").textContent = off ? `${cams.length - off}/${cams.length}` : String(cams.length);
+    const bal = (info.balances || {})[home];
+    if (bal) {
+      const small = document.createElement("small");
+      small.className = "balance" + (bal.low ? " low" : "");
+      small.textContent = `≈ $${bal.usd.toFixed(2)}`;
+      b.append(small);
+    }
     b.setAttribute("aria-current", String(!state.cam && home === current));
     b.onclick = () => { wall = false; go({ home: home === ALL ? null : home }); };
     return b;
