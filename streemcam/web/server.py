@@ -226,8 +226,8 @@ def create_app(cfg: Config, catalog: Catalog, access: Access, monitor, registry:
         return {"token": access.issue_session(ident, cfg.web_session_days * 24)}
 
     def balances(user: Identity) -> dict:
-        """Оценка баланса Imou по домам сайта (дом, все камеры которого из одного аккаунта) — только админам."""
-        if imou_traffic is None or not access.is_admin(user):
+        """Оценка баланса Imou по домам сайта (дом, все камеры которого из одного аккаунта) — всем пользователям."""
+        if imou_traffic is None:
             return {}
         by_account = {}
         for it in imou_traffic.report():

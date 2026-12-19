@@ -248,7 +248,7 @@ function homeSummary(cams) {
   return offline ? `${cams.length} · ${offline} офлайн` : String(cams.length);
 }
 
-// Примерный баланс аккаунта Imou этого дома (сервер присылает только админам)
+// Примерный баланс аккаунта Imou этого дома
 function showBalance(el, home) {
   const b = (info?.balances || {})[home];
   el.hidden = !b;
