@@ -10,7 +10,7 @@ from ..admin import USAGE, format_users, parse_target
 from ..catalog import CameraInfo
 from ..config import Config
 from ..identity import Identity
-from ..imou.usage import format_report
+from ..imou.usage import format_balances
 from ..tuya.models import TuyaLoginError
 from ..tuya.qr import qr_png
 
@@ -84,8 +84,7 @@ class TgHandlers:
         if self.traffic is None:
             await message.answer("Баланс облака Imou не считается (imou.enabled выключен).")
             return
-        await message.answer(format_report(self.traffic.report(), self.traffic.price, self.traffic.homes(),
-                                           admin=self.access.is_admin(ident)))
+        await message.answer(format_balances(self.traffic.report(), self.traffic.homes()))
 
     async def _web_login(self, message: Message, ident: Identity, code: str) -> None:
         if not self.access.is_allowed(ident):
@@ -248,7 +247,7 @@ class TgHandlers:
                 return
             self.traffic.set_balance(account, usd)
             await message.answer(f"Баланс аккаунта «{account}»: ${usd:.2f}. Дальше он уменьшается на трафик.")
-        await message.answer(format_report(self.traffic.report(), self.traffic.price, self.traffic.homes()))
+        await message.answer(format_balances(self.traffic.report(), self.traffic.homes()))
 
 
 def build_router(h: TgHandlers) -> Router:

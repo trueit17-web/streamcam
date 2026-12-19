@@ -242,3 +242,19 @@ def format_report(items: list[dict], price: float, homes: dict[str, str] | None 
     if admin:
         lines.append("Задать баланс из консоли Imou: /balance <номер или имя> <сумма в $>")
     return "\n".join(lines)
+
+
+def format_balances(items: list[dict], homes: dict[str, str] | None = None) -> str:
+    """Коротко для бота: «Полт: $5.31, хватит на ~20 дн.» — строка на аккаунт."""
+    lines = []
+    for it in items:
+        own = sorted(h for h, acc in (homes or {}).items() if acc == it["account"])
+        label = ", ".join(own) or it["account"]
+        if it["usd"] is None:
+            lines.append(f"{label}: баланс не задан")
+            continue
+        line = f"{label}: ${it['usd']:.2f}"
+        if it["day_usd"] > 0:
+            line += f", хватит на ~{max(it['usd'], 0) / it['day_usd']:.0f} дн."
+        lines.append(line)
+    return "\n".join(lines) or "Аккаунтов Imou нет"
