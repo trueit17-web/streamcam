@@ -41,14 +41,14 @@ async def test_balance_report_and_set(cfg, access, meter):
     h = TgHandlers(cfg, access, "https://t.me/bot/cams", traffic=meter)
     msg = make_msg()
     await h.balance(msg, cmd())
-    assert "2. Полт: сегодня 2.00 ГБ" in texts(msg)[0] and "баланс не задан" in texts(msg)[0]
+    assert texts(msg)[0] == "Город: баланс не задан\nПолт: баланс не задан"
     msg = make_msg()
     await h.balance(msg, cmd("Полт 5,34"))
     assert texts(msg)[0] == "Баланс аккаунта «Полт»: $5.34. Дальше он уменьшается на трафик."
     meter.add("X", 1 * GB)
     msg = make_msg()
     await h.balance(msg, cmd())
-    assert "баланс ≈ $5.09" in texts(msg)[0]
+    assert "Полт: $5.09, хватит на ~7 дн." in texts(msg)[0]
 
 
 @pytest.mark.parametrize("args", ["5.34", "Дача 5", "Полт много", "Полт -1"])
@@ -75,7 +75,7 @@ async def test_balances_button_for_allowed_users_without_admin_hint(cfg, access,
     access.allow(Identity("tg", 555), by=Identity("tg", 1))
     msg = make_msg(user_id=555)
     await h.balances(msg)
-    assert "2. Полт: сегодня 2.00 ГБ" in texts(msg)[0] and "/balance" not in texts(msg)[0]
+    assert "Полт: баланс не задан" in texts(msg)[0] and "/balance" not in texts(msg)[0]
     msg = make_msg(user_id=555)
     await h.balance(msg, cmd())  # /balance без суммы — тоже можно
     assert "Полт" in texts(msg)[0]
