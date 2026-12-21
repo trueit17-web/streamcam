@@ -91,7 +91,8 @@ class TrafficMeter:
     def __init__(self, store: UsageStore, accounts: list[str], account_of: Callable[[str], int],
                  device_of: Callable[[str], str | None], price_per_gb: float, low_usd: float,
                  timezone: str = "Europe/Kyiv", on_alert: Callable[[str], Awaitable[None]] | None = None,
-                 clock=time.time, cameras: Callable[[], list[tuple[str, str | None]]] | None = None):
+                 clock=time.time, cameras: Callable[[], list[tuple[str, str | None]]] | None = None,
+                 on_balance_set: Callable[[str], None] | None = None):
         self.store = store
         self.accounts = accounts
         self._account_of = account_of
@@ -102,6 +103,7 @@ class TrafficMeter:
         self._on_alert = on_alert
         self._clock = clock
         self._cameras = cameras or (lambda: [])  # [(device_id, дом камеры на сайте)]
+        self._on_balance_set = on_balance_set  # баланс задают после пополнения: сбросить адреса потоков
         self._pending: dict[str, int] = {}
         self._seen: dict[tuple, int] = {}
         self._last_flush = clock()
@@ -191,6 +193,8 @@ class TrafficMeter:
     def set_balance(self, account: str, usd: float) -> None:
         self.flush()
         self.store.set_balance(account, usd, self.store.total(account))
+        if self._on_balance_set is not None:
+            self._on_balance_set(account)
 
     async def check_low(self) -> None:
         for item in self.report():

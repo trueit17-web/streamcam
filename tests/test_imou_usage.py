@@ -138,3 +138,11 @@ def test_homes_and_find_by_home():
     assert m.find_account("Смесь") is None
     m.set_balance("аккаунт 2", 3)
     assert "2. аккаунт 2 (Полт): сегодня" in format_report(m.report(), 0.25, m.homes())
+
+
+def test_set_balance_notifies():
+    seen = []
+    m = make()
+    m._on_balance_set = seen.append
+    m.set_balance("Полт", 5.0)
+    assert seen == ["Полт"]
