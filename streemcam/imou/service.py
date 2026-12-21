@@ -120,6 +120,16 @@ class ImouService:
             raise result
         return result.get(1 if sd else 0) or result[0]
 
+    def forget_streams(self, devices: Callable[[str], bool]) -> int:
+        """Забыть закэшированные адреса потоков этих камер. Когда на аккаунте кончается трафик, облако отдаёт
+        вместо видео адрес заглушки, а мы держим адрес до суток; после пополнения его надо получить заново."""
+        ids = [d for d in self._streams if devices(d)]
+        for d in ids:
+            self._streams.pop(d, None)
+            self._refresh_after.pop(d, None)
+            self._error_wait.pop(d, None)
+        return len(ids)
+
     async def run(self) -> None:
         while True:
             await self.refresh()

@@ -209,3 +209,16 @@ async def test_refresh_faster_while_camera_recently_offline(cfg):
     client.cams = [ImouCamera("AB12CD", "Улица", False)]
     await svc.refresh()
     assert svc.next_refresh_seconds() == OFFLINE_REFRESH_MINUTES * 60
+
+
+async def test_forget_streams_drops_cached_urls(cfg):
+    t = [0.0]
+    client = FakeClient()
+    svc = ImouService(cfg, Catalog(cfg), client, clock=lambda: t[0])
+    await svc.stream_url("AB12CD")
+    await svc.stream_url("EF34GH")
+    assert client.stream_calls == 2
+    assert svc.forget_streams(lambda d: d == "AB12CD") == 1
+    await svc.stream_url("AB12CD")      # адрес получен заново (например, после пополнения баланса)
+    await svc.stream_url("EF34GH")      # у другой камеры — из кэша
+    assert client.stream_calls == 3

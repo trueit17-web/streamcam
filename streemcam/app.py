@@ -59,9 +59,17 @@ def build_traffic_meter(cfg: Config, catalog: Catalog, imou, on_alert):
         cam = catalog.get(cam_id)
         return cam.device_id if cam is not None and cam.kind == "imou" else None
 
-    return TrafficMeter(UsageStore(cfg.db_path), imou_account_names(cfg), account_of, device_of,
+    names = imou_account_names(cfg)
+
+    def on_balance_set(account: str) -> None:
+        # после пополнения облако снова отдаёт видео, но у нас мог остаться адрес заглушки
+        n = imou.forget_streams(lambda d: 0 <= account_of(d) < len(names) and names[account_of(d)] == account)
+        log.info("imou: balance of %s set, forgot %d cached stream urls", account, n)
+
+    return TrafficMeter(UsageStore(cfg.db_path), names, account_of, device_of,
                         cfg.imou.price_per_gb, cfg.imou.low_balance_usd, cfg.recording.timezone, on_alert=on_alert,
-                        cameras=lambda: [(c.device_id, c.home) for c in catalog.imou()])
+                        cameras=lambda: [(c.device_id, c.home) for c in catalog.imou()],
+                        on_balance_set=on_balance_set)
 
 
 async def sync_forever(sync, interval_seconds: float) -> None:
